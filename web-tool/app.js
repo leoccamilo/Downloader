@@ -905,7 +905,13 @@ function renderEnmRows(state) {
         <input type="text" class="form-control form-control-sm" id="enm-username-${id}" placeholder="Leave blank if not used">
       </td>
       <td class="align-middle">
-        <input type="password" class="form-control form-control-sm" id="enm-password-${id}" placeholder="Password">
+        <div class="input-group input-group-sm">
+          <input type="password" class="form-control" id="enm-password-${id}" placeholder="Password">
+          <button type="button" class="btn btn-outline-secondary" data-enm-action="toggle-password" data-enm-id="${id}"
+                  aria-controls="enm-password-${id}" aria-pressed="false" aria-label="Show password" title="Show password">
+            <i class="bi bi-eye" aria-hidden="true"></i>
+          </button>
+        </div>
       </td>
       <td class="align-middle text-end enm-actions">
         <button type="button" class="btn btn-link btn-sm p-0" data-enm-action="edit" data-enm-id="${id}" title="Edit name / URL"><i class="bi bi-pencil"></i></button>
@@ -1073,6 +1079,16 @@ function initEnmListControls() {
     if (!btn) return;
     if (btn.dataset.enmAction === 'edit') showEnmForm(btn.dataset.enmId);
     else if (btn.dataset.enmAction === 'remove') removeEnm(btn.dataset.enmId);
+    else if (btn.dataset.enmAction === 'toggle-password') {
+      const password = document.getElementById(`enm-password-${btn.dataset.enmId}`);
+      const visible = password.type === 'password';
+      password.type = visible ? 'text' : 'password';
+      btn.setAttribute('aria-pressed', String(visible));
+      const label = visible ? 'Hide password' : 'Show password';
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+      btn.querySelector('i').className = visible ? 'bi bi-eye-slash' : 'bi bi-eye';
+    }
   });
   const btnAdd = document.getElementById('btn-add-enm');
   if (btnAdd) btnAdd.addEventListener('click', () => showEnmForm());
@@ -2032,8 +2048,8 @@ async function runClaroCellref() {
     log.value += decoder.decode();
     if (!/CLARO CELLREF DONE\./.test(log.value)) throw new Error('The Claro cellref failed. See the log above.');
     status.textContent = /\[WARN\]/.test(log.value)
-      ? 'Done with warnings. Check the log and cadastro_alertas.xlsx.'
-      : `Claro cellref ready in ${outputDir}. Check cadastro_alertas.xlsx for cells outside MANDO.`;
+      ? 'Done with warnings. Cells not in MANDO were left blank (see the log).'
+      : `Claro cellref ready in ${outputDir}.`;
   } catch (error) {
     status.textContent = error.name === 'AbortError' ? 'Cancelled.' : 'The Claro cellref failed.';
     log.value += '\n' + (error.name === 'AbortError' ? 'Cancelled by the user.' : error.message) + '\n';

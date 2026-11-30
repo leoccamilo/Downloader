@@ -95,33 +95,33 @@
     },
     {
       "file": "audits/Missing_Neighbor_4G_4G.py",
-      "sha256": "866a596ffdc59d1f16aee06aa94c967b19774bdf160442097611c8d9f6e23330",
+      "sha256": "79413997167f24fdbb50e10ca63acb1b833803ed743f0a07f354cab5433124c7",
       "original_sha256": "866a596ffdc59d1f16aee06aa94c967b19774bdf160442097611c8d9f6e23330"
     },
     {
       "file": "audits/Audit_Nearest_NRPCI.py",
-      "sha256": "a3f22eed3999414ae63e52e6e9139eadd49c55084113dfe45ed7d37c50a4138d",
+      "sha256": "45a2196514a160726b5714c5a29544db6a47903f499f1bca90f71bb9e5fd674f",
       "original_sha256": "a3f22eed3999414ae63e52e6e9139eadd49c55084113dfe45ed7d37c50a4138d"
     },
     {
       "file": "audits/NRPCI_Planning.py",
-      "sha256": "e5f37888a92c3c662459b6e9d6dcaf468530b86445215376206775ad1d5eafb8",
+      "sha256": "bfbab180e96c7687425e88f06ab4563f61680b2d3ccbfa8ca20237b09c910c89",
       "original_sha256": "e5f37888a92c3c662459b6e9d6dcaf468530b86445215376206775ad1d5eafb8"
     },
     {
       "file": "audits/Audit_NRPCI_Neighbor.py",
-      "sha256": "a21f202f911e9630b9849dc415b2ec9a702c6462cf3ce8744ccd8331344ef34c",
+      "sha256": "115da2c200666deab1f2942dea4e4b1890be43337feb806f69620d3f798886df",
       "original_sha256": "a21f202f911e9630b9849dc415b2ec9a702c6462cf3ce8744ccd8331344ef34c"
     },
     {
       "file": "audits/Audit_LoadBalancing.py",
-      "sha256": "50b13c63457fa9b8eb3d148b8a15cd04131ed355cd2670499f507ed5145b3347",
+      "sha256": "51c3d59882788e50937efed82bc8651d7f245d3b3944f043d4b3e628d7e4c535",
       "original_sha256": "be88482fc9ff3faec3214a244ef6256511f653004b73af36e9174be07efd8dc6",
       "adaptation": "LoadBalancing.sql and loadBalancing.xlsx adapted to Vivo and Claro PR ENM exports."
     },
     {
       "file": "audits/Missing_GUtranFreqRelation.py",
-      "sha256": "2c7e2b5b71ae99b0094171ace2919da7c36e25ac870b5946715a4d4d7562ac24",
+      "sha256": "fca280979210e3a04cc942e1f2a9d8da1420297242ca857aebe79d548188ac8f",
       "original_sha256": "83f495c6091bbbc5d470a946d08ad3e19e7d1606bac22fd7d57fe1ce81674a31",
       "adaptation": "Vivo legacy co-site audit used for both operators, with Claro MoB report columns.",
       "reference_sources": {
@@ -130,9 +130,37 @@
     },
     {
       "file": "audits/Audit_CarrierAggregation.py",
-      "sha256": "ff272bc86461c1e56402841ed38bc66f4ab446858cc47e5a9506e500437b718e",
+      "sha256": "8920c2a6849adba3f90f73bc218592c2d58356064c3ac4d271273260703bbdec",
       "original_sha256": "e1dda30fdcd8defe03597e650b462ec3b58350fdf757026b9de76f97310fa8ac",
-      "adaptation": "Consistency MO CA worksheet from the Vivo W27 Power Query SQL, with the same parameter checks for Claro PR."
+      "adaptation": "Consistency MO CA worksheet from the Vivo W27 Power Query SQL; Claro PR uses the Vivo values except the 4 parameters where its whole network has another uniform standard (measured 2026-11-30)."
+    },
+    {
+      "file": "audits/Audit_PSCellChange_Claro.py",
+      "sha256": "799fb967265dec78d51c975052f5ec7721d4a6a9c9aebbe1671df62887b8f7d6"
+    },
+    {
+      "file": "audits/Audit_TermPointToGNB_Distance_Claro.py",
+      "sha256": "4c2d2b4eb05fd9cdb95611fb14a00fc4c54d4ab888600caf21483efef92ad7b0"
+    },
+    {
+      "file": "audits/Audit_CapacityState_Claro.py",
+      "sha256": "476321b8d396460c1fb4b2fc466d32c65fd134997101b875de06efb308d5d894"
+    },
+    {
+      "file": "audits/Missing_EUtranFreqRelation_Claro.py",
+      "sha256": "075151b3982e6a34c781b807668a42abc606588d3f23529712ce2e2f27e0a0f5"
+    },
+    {
+      "file": "audits/Audit_PSCell_Endc_Claro.py",
+      "sha256": "7ccc2a3ded210eee471781bf282a3bcd950bf8063d5ff806258c97f4c1953826"
+    },
+    {
+      "file": "audits/Missing_TermPointToENB_Claro.py",
+      "sha256": "980218d47d705a3751deb78e5ba6f8a29c1aab7d06c01ffdf1ec980080f4081f"
+    },
+    {
+      "file": "audits/Audit_sCellCandidate_Claro.py",
+      "sha256": "973ba3cffd647a2bac6f0c4340916157709b75f676613da3c03c0d08605efa97"
     }
   ]
 }

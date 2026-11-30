@@ -58,7 +58,7 @@ class WorkerImportsTests(unittest.TestCase):
         for path in files:
             for name in _imports(path):
                 root = name.split(".")[0]
-                if root in local or root in NOT_PACKED or root == "__future__":
+                if root in local or root in NOT_PACKED or root == "__future__" or path.with_name(root + ".py").is_file():
                     continue
                 if name not in packed and not (root in packed_roots and "." not in name):
                     missing.setdefault(name, []).append(path.name)

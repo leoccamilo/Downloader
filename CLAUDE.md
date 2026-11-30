@@ -52,6 +52,26 @@ Downloader/
   Grava em `<raiz>/Cellref`, a mesma pasta que o "Process MOs" lê como cadastro
   (`getSiteListSaveDir()` no modo Claro). Validação na W42: 8 arquivos idênticos
   byte a byte ao original (ver `alteracoes.md`).
+- **Revisão de 30/11/2026 (pedido do usuário):** o cadastro da Claro NÃO inventa dado
+  físico. Campos físicos só do MANDO (célula ou irmã do mesmo setor, azimute pela moda);
+  célula fora do MANDO fica em branco, como no cellref da Vivo. Sem colunas `*_Fonte` /
+  `Alerta`, sem `cadastro_alertas.xlsx` e sem `AddressIPv4_X2.txt`. A cópia deixou de
+  ser idêntica ao MoB_Claro (que ainda estima azimute) — não trazer essa parte de volta.
+- Audits da Claro = conceito, arquivos e colunas da Vivo; muda só a regra da rede.
+  Não acrescentar classificação, Remarks, coluna ou aba (o TermPointToGNB Distância já
+  teve LIXO/VALIDAR e IP de "gNB aposentado" e foi revertido). Padrão de parâmetro da
+  Claro diferente do da Vivo só com medição na rede inteira (ex.: `CLARO_PR` no
+  `Audit_CarrierAggregation.py`). X2 do LTE da Claro = Router `LTE_S1`
+  (`regras_claro.ROTEADORES_X2_LTE`); X2/Xn do NR = `NR` (nunca LTE_S1).
+- Audits `_PSCell` da Claro: premissa da Vivo mantida (NRCellRelation existente define o
+  que deve existir — decisão do usuário, importante para NSA). LAA (B46, `isLaa=true`) fica
+  FORA de PSCell/EN-DC (`regras_claro.eh_laa_serie`), mas DENTRO dos audits LTE de
+  co-site/co-setor. Portadoras do mesmo setor (N261 _1.._4) usam o mesmo PCI: o NRPCI
+  Planning trata o setor como unidade. As 7 planilhas de mobilidade 5G têm os cabeçalhos
+  da Vivo (conferido contra `C:/Vivo Reports`).
+- Pendente: a Claro ainda não gera os relatórios de `Relatorios/LTE/LTE MOs` e
+  `Relatorios/5G/5G MOs` (na Vivo vêm dos notebooks 4/5/6: TermpointToMme, ENodeBFunction,
+  DT_Info_LTE, tilt_setor_LTE, 5G_RET_CommonBeamforming, MOs_5G_W<semana>.xlsx).
 - **Pastas da Vivo (2026-11-19):** "clássicas" (C:/Dumps/todos_enms, C:/Dumps/LTE_Total,
   C:/Camilo, C:/Vivo Reports, C:/Camilao, C:/Cellref/...) — a máquina original, onde os
   notebooks foram escritos — ou **uma raiz** para a equipe (padrão `C:/Vivo_Downloader`, com

@@ -97,8 +97,10 @@ def load_inventory(path, operator):
         if CGI.fullmatch(cgi):
             unique_index(cgis, cgi, key)
             unique_index(nodes, cgi.rsplit('-', 1)[0], node)
-        if earfcn is not None and (operator == 'claro' or
-                                  (earfcn in VIVO_CARRIERS and value(cell, 'Tipo').upper() != 'TDD')):
+        # NUM_CARRIER: portadoras FDD do site, como na Vivo (TDD fica de fora). Na
+        # Claro nao ha lista fixa de EARFCN; B41/B46/B48 sao TDD.
+        if (earfcn is not None and value(cell, 'Tipo').upper() != 'TDD'
+                and (operator == 'claro' or earfcn in VIVO_CARRIERS)):
             carriers[carrier_site].add(earfcn)
     if not cells:
         raise ValueError(f'{path.name}: inventário sem células LTE.')

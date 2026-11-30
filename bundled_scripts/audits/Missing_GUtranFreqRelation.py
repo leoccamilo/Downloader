@@ -85,6 +85,9 @@ def load_lte(path, operator):
     }).fillna('')
     lte = pd.DataFrame(dict(eNB=node, EUtranCell=cell, UF=uf, Regional=region, MO_class=kind, site=site))
     lte = lte.loc[node.ne('') & cell.ne('') & site.ne('')]
+    if operator == 'claro':
+        # LAA (B46) e so SCell, nunca ancora de EN-DC: nao precisa de GUtranFreqRelation.
+        lte = lte.loc[~rc.eh_laa_serie(lte.EUtranCell)]
     if lte.MO_class.eq('').any():
         raise ValueError(f'{path.name}: há células LTE sem Tipo FDD/TDD válido.')
     return lte.drop_duplicates(['eNB', 'EUtranCell'])

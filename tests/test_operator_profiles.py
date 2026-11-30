@@ -139,19 +139,23 @@ class ServerGuardTests(unittest.TestCase):
         claro = self.client.get("/api/audits", headers={
             op.HEADER_OPERATOR: "claro", op.HEADER_CLARO_ROOT: claro_root,
         }).get_json()
+        hidden = {"new-sites", "cell-subscription-capacity"}
+        self.assertTrue(hidden.isdisjoint(item["id"] for item in claro["audits"]))
         available = [item for item in claro["audits"] if not item.get("operator_blocked")]
         self.assertEqual([item["id"] for item in available],
-                         ["load-balancing", "missing-gutranfreq", "carrier-aggregation"])
+                         ["missing-termpoint-enb", "capacity-state", "termpoint-gnb-distance", "termpoint-status", "ip-address", "nrpci-neighbor", "pscell-endc", "pscell-change-v10", "scell-candidate", "missing-eutranfreq-cosite", "missing-neighbor-city", "nearest-nrpci", "nrpci-planning", "nrpci-neighbor-script",
+                          "load-balancing", "missing-gutranfreq", "carrier-aggregation"])
         self.assertTrue(all(op.is_under(path, claro_root)
                             for item in available for path in item["inputs"] + item["outputs"]))
         self.assertTrue(all(not item["ready"] for item in claro["audits"] if item.get("operator_blocked")))
         vivo = self.client.get("/api/audits").get_json()
         self.assertFalse(any(item.get("operator_blocked") for item in vivo["audits"]))
+        self.assertTrue(hidden.issubset(item["id"] for item in vivo["audits"]))
 
     def test_claro_cannot_start_vivo_only_audits_in_a_mixed_selection(self):
-        response = self.post("/api/run-audits", {"audit_ids": ["load-balancing", "nrpci-planning"]}, "claro")
+        response = self.post("/api/run-audits", {"audit_ids": ["load-balancing", "new-sites"]}, "claro")
         self.assertEqual(response.status_code, 400)
-        self.assertIn("NRPCI Planning", response.get_json()["error"])
+        self.assertIn("Sites Novos 4G / 5G", response.get_json()["error"])
         self.assertFalse(self.server._workflow_lock.locked())
 
     def test_parser_keeps_5g_to_4g_relations_only_for_claro(self):

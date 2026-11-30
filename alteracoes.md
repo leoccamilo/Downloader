@@ -1,5 +1,74 @@
 ﻿# Alterações Realizadas
 
+## 2026-11-30 — Mobilidade 5G da Claro: LAA fora do PSCell, layout da Vivo e PCI por setor
+
+Decisões do usuário: os audits `_PSCell` continuam baseados nas NRCellRelation
+existentes (premissa da Vivo, importante para a mobilidade NSA); a LAA sai deles.
+
+- **LAA (B46) fora dos audits de PSCell/EN-DC** (`regras_claro.PORTADORAS_LAA`,
+  `eh_laa_serie`). As 54 células B46 têm `EUtranCellTDD.isLaa = true`: só SCell, nunca
+  PCell, então nunca âncora. Saem da origem 4G→5G (−78 linhas), do alvo 5G→4G (−81) e do
+  Missing GUtranFreqRelation (−9). Continuam nos audits LTE (sCellCandidate, LB, CA).
+- **Layout igual ao da Vivo** (conferido contra `C:/Vivo Reports`): Missing
+  GUtranCellRelation com `MUNICIPIO` preenchido (antes vazio); Missing EUtranCellRelation
+  5G→4G com `MUNICIPIO`, `cellLocalId` e `externalENodeBFunctionId_MO` (o external que o
+  gNB já tem para o eNB alvo, para o .mos reusar); ENBFUNC do PSCell ENDC na ordem da Vivo;
+  Missing GUtranFreqRelation com o nome da Vivo (`LTE/LTE Mobilidade/Missing_GUtranFreqRelation_4G_5G.xlsx`).
+  As 7 planilhas de mobilidade 5G da Claro têm agora os mesmos cabeçalhos da Vivo.
+- **NRPCI Planning:** na Claro as portadoras do mesmo setor (N261 _1.._4, N66 _1/_2) usam o
+  MESMO PCI (278 de 278 setores). O plano trata o setor como unidade (índice da portadora
+  no nome) e sugere o mesmo PCI para todas; antes todo setor N261 ia para revisão manual.
+- Conferido e mantido (regra da Claro já certa): SSB real no `5G_NRCellDU` processado
+  (nenhum 0); `band = 90` nas N41 é o `bandList` da rede (n90 contém n41); external
+  `auto330_110_3_<eNBId>`; TermPointToGNB com o nome do nó; X2/Xn pelo roteador NR.
+- Diagnóstico da rede (30/11, sem mudança de código): ANR 4G→5G ativo em 2.171 de 2.202
+  eNBs, criando relações desde o fim de outubro; 52.505 dos missing 4G→5G já têm
+  GUtranFreqRelation com anrMeasOn; 613 células B41 sem GUtranFreqRelation para a N261
+  (o ANR não mede); 3.291 TermPointToGNB criados pelo ANR com IP 0.0.0.0, todos DISABLED
+  (mediana 10,4 km; 91% com relação 4G→5G pendurada); 499 DISABLED antigos de operador
+  (mediana 43 km).
+- Testes: `tests/test_claro_audits.py` (LAA e PCI por setor); 143 testes OK.
+
+## 2026-11-30 — Revisão do cellref e dos audits da Claro (regras de Porto Rico)
+
+Revisão feita contra os scripts originais (C:/Cellref, notebooks da Vivo) e a skill
+`claro-rede-pr`: os audits da Claro têm o mesmo conceito, arquivos e colunas da Vivo e
+mudam só a regra da rede. "UF" continua com o código do município (decisão de 15/10).
+
+- **Cadastro (cellref) da Claro** (`cadastro_claro.py`): os campos físicos vêm só do
+  MANDO, como o cellref da Vivo só usa o science. Removidos: azimute estimado pelas
+  vizinhas, azimute padrão pela letra (A=0/B=120/C=240) e coordenada do ENM; as colunas
+  `Coord_Fonte`, `Azimute_Fonte` e `Alerta`; os arquivos `cadastro_alertas.xlsx` e
+  `AddressIPv4_X2.txt` (ninguém no Downloader lia; a cópia antiga é apagada ao gerar).
+  Célula fora do MANDO fica em branco. O azimute herdado de outra célula do mesmo
+  setor passou de média circular para a **moda** (regra do `cellref_LTE_v2`).
+  Rede inteira + MANDO de 30/11: as 27 células do TEM1001 (site de teste, fora do
+  MANDO) ficaram sem coordenada/azimute e `CAT1653_B05_4_RR_A_1` foi de 76,6° (média
+  de 8° e 115°) para 115° (moda). O resto é idêntico. A cópia deixou de ser idêntica
+  ao MoB_Claro, que continua com a estimativa.
+- **Missing Neighbor 4G Cidade (Claro):** conta **site físico**, não nó. Por nó, 113
+  pares município × EARFCN (quase todos B41/B48, em nó separado) deixavam de ser cobrados.
+- **Carrier Aggregation (Claro):** valores da Vivo W27, menos 4 parâmetros em que a rede
+  inteira da Claro tem outro padrão uniforme (caPreemptionThreshold 40,
+  dynamicSCellSelectionMethod GLOBAL_EVALUATION, fourLayerMimoPreferred FALSE,
+  pdcchEnhancedLaForVoLTE TRUE). Nós com desvio: 1.843 → 144.
+- **Load Balancing:** critério igual (co-setor com NOT_ALLOWED; no co-setor a Claro tem
+  32.130 ALLOWED × 29.567 NOT_ALLOWED). `NUM_CARRIER_src` conta só FDD, como a Vivo.
+- **sCellCandidate (Claro):** mesmas abas, colunas, rótulos e testes 0/1 da Vivo
+  (`co_site`, `inter_site`, `nao_auditadas`). A rede da Claro não usa
+  ONLY_ALLOWED_FOR_DL em nenhuma relação, então todo co-site sai no relatório.
+- **Missing TermPointToENB (Claro):** colunas da Vivo, com IP e roteador do alvo. X2 do
+  LTE na Claro = Router **LTE_S1** (85.012 de 87.662 links em uso), depois LTE e
+  LTE_850 (`regras_claro.ROTEADORES_X2_LTE`). Saíram a coluna `Situacao` e a aba extra.
+- **Missing EUtranFreqRelation (Claro):** colunas da Vivo (sem `Site`, com
+  `earfcndl_EUtranFreqRelation`). Continua por site físico.
+- **TermPointToGNB Distância (Claro):** volta ao cálculo do notebook da Vivo (cellref
+  LTE pelo site, cellref_5g pelo gNBId). Saíram LIXO/VALIDAR, Remarks, Origem_tgt, a
+  troca de gNB ID deduzida por IP e o corte de 100 km. Regional do TEM = `Unmapped`.
+- Validação: `C:/Claro_Reports` com os 17 audits da Claro antes × depois. Os audits não
+  alterados saíram idênticos; PSCellChange muda só a distância das linhas do TEM.
+  Testes novos em `tests/test_claro_audits.py`; 141 testes OK.
+
 ## 2026-11-30 — Botão Executar por aba; audits todos marcados
 
 - O botão **Run All** da barra das abas aparecia em todas as abas, mas sempre

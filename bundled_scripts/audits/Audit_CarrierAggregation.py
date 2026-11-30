@@ -38,6 +38,22 @@ VIVO_W27 = {
     'waitForCaOpportunity': (2000, 10000, 5000),
 }
 
+# Claro PR: os mesmos valores da Vivo, menos os 4 parametros em que a rede da
+# Claro tem OUTRO padrao, uniforme na ilha inteira (CarrierAggregationFunction da
+# rede inteira, 30/11/2026, 2.202 nos). Medir a Claro com o valor da Vivo marcaria
+# o padrao da rede como erro (1.843 nos "fora" antes desta tabela).
+#   caPreemptionThreshold        40 em 2.189 nos (50 em 13)
+#   dynamicSCellSelectionMethod  GLOBAL_EVALUATION em 2.197 (PRIORITIZED 3, ROUND_ROBIN 2)
+#   fourLayerMimoPreferred       FALSE em 2.202 (todos)
+#   pdcchEnhancedLaForVoLTE      TRUE em 2.088 (FALSE em 114)
+CLARO_PR = dict(
+    VIVO_W27,
+    caPreemptionThreshold=(40,),
+    dynamicSCellSelectionMethod=('GLOBAL_EVALUATION',),
+    fourLayerMimoPreferred=('FALSE',),
+    pdcchEnhancedLaForVoLTE=('TRUE',),
+)
+
 FIELDS = tuple(VIVO_W27)
 NODE_COLUMNS = ('eNB', 'ManagedElement')
 COLUMN_ALIASES = {'enhancedSelectionOfMimoAndCa': 'enhancedSelectionOfMimoLayersAndCa'}
@@ -116,7 +132,7 @@ def normalized(values, name, accepted):
     return text
 
 
-def consistency_mo(parameters, antenna_counts):
+def consistency_mo(parameters, antenna_counts, operator='vivo'):
     measured = parameters.merge(antenna_counts, on=['UF', 'eNB'], validate='one_to_one')
     without_sector = len(parameters) - len(measured)
     if without_sector:
@@ -124,10 +140,12 @@ def consistency_mo(parameters, antenna_counts):
     if measured.empty:
         raise ValueError('CarrierAggregationFunction e SectorCarrier não têm eNBs em comum.')
 
+    reference = CLARO_PR if operator == 'claro' else VIVO_W27
     checks = []
-    for name, accepted in VIVO_W27.items():
+    for name, accepted in reference.items():
         current = normalized(measured[name], name, accepted)
-        if name == 'fourLayerMimoPreferred':
+        if name == 'fourLayerMimoPreferred' and operator == 'vivo':
+            # Vivo W27: FALSE so e desvio no eNB com 4 antenas de transmissao.
             deviation = current.eq('FALSE') & measured.noOfTxAntennas.eq(4)
         else:
             deviation = ~current.isin(accepted)
@@ -161,7 +179,7 @@ def main():
     args = parser.parse_args()
     measured = load_mo(args.aggregation, args.operator)
     antennas = load_antenna_counts(args.sectors, args.operator)
-    result = consistency_mo(measured, antennas)
+    result = consistency_mo(measured, antennas, args.operator)
     save_workbook(args.output, {'Consistency MO CA': result})
 
 

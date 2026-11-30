@@ -87,11 +87,21 @@ def local_key(site, lat, lon) -> pd.Series:
     )
 
 
-def read_cells(path: Path) -> pd.DataFrame:
+def read_cells(path: Path, claro=False) -> pd.DataFrame:
     cells = pd.read_excel(path)
     cells = cells.dropna(subset=["SiteID", "Cellname", "Latitude", "Longitude", "NR_PCI"])
     cells["NR_PCI"] = cells["NR_PCI"].astype(int)
     cells["Setor"] = cells["Cellname"].astype(str).str[-1]
+    # Portadora do mesmo setor e banda (so na Claro, pelo indice do nome).
+    cells["Indice"] = ""
+    if claro:
+        from regras_claro import partes_celula_serie, setor_serie
+
+        cells["Setor"] = setor_serie(cells["Cellname"]).replace({"A": "1", "B": "2", "C": "3"})
+        # Padrao da Claro (30/11/2026): as portadoras do mesmo setor (N261 _1.._4, N66
+        # _1/_2) usam o MESMO PCI — 278 de 278 setores com mais de uma portadora. Elas
+        # sao uma unidade no plano: mesma posicao, mesmo PCI sugerido.
+        cells["Indice"] = partes_celula_serie(cells["Cellname"])["indice"].fillna("")
     cells["Local"] = local_key(cells["SiteID"], cells["Latitude"], cells["Longitude"])
 
     # Nome do local para leitura: o no, e o Site_Name quando o no tem mais de um.
@@ -109,7 +119,7 @@ def manual_review_reason(local_cells: pd.DataFrame) -> str:
     fora = local_cells.loc[~local_cells["Setor"].isin(POSICAO_DO_SETOR), "Cellname"]
     if not fora.empty:
         reasons.append("setor fora de 1/2/3: " + ", ".join(sorted(fora)))
-    repetido = local_cells.groupby(["Band", "Setor"]).size()
+    repetido = local_cells.groupby(["Band", "Setor", "Indice"]).size()
     if repetido.gt(1).any():
         reasons.append("mais de uma celula no mesmo setor e banda")
     return "; ".join(reasons)
@@ -239,7 +249,7 @@ def per_cell(cells: pd.DataFrame, por_local: pd.DataFrame) -> pd.DataFrame:
     groups = pci_groups()
     locais = por_local.set_index("Local")
     local_cells = cells[cells["Local"].isin(locais.index)].copy()
-    repetido = local_cells.duplicated(["Local", "Band", "Setor"], keep=False)
+    repetido = local_cells.duplicated(["Local", "Band", "Setor", "Indice"], keep=False)
 
     rows = []
     for cell, rep in zip(
@@ -274,11 +284,18 @@ def per_cell(cells: pd.DataFrame, por_local: pd.DataFrame) -> pd.DataFrame:
     return result.sort_values(["REGION", "SiteID", "Site_Name", "Band", "Cellname"])
 
 
-def run(audit_file: Path, cellref_file: Path, output_file: Path, max_km: float) -> None:
-    cells = read_cells(cellref_file)
+def run(audit_file: Path, cellref_file: Path, output_file: Path, max_km: float, claro=False) -> None:
+    cells = read_cells(cellref_file, claro)
     audit = pd.read_excel(audit_file)
     audit = audit[audit["Distancia_km"] <= max_km]
 
+    if audit.empty:
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        with pd.ExcelWriter(output_file, engine="openpyxl") as writer:
+            pd.DataFrame(columns=["Local", "Obs"]).to_excel(writer, sheet_name="Por_site", index=False)
+            pd.DataFrame(columns=["Cellname", "Obs"]).to_excel(writer, sheet_name="Por_celula", index=False)
+        print("Nenhum conflito no limite de planejamento.")
+        return
     chosen = choose_locals(audit, cells)
     sugestoes = plan(cells, chosen)
     info = cells.groupby("Local")[
@@ -353,4 +370,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    if sys.argv[1:2] == ["claro"]:
+        run(*map(Path, sys.argv[2:]), max_km=DEFAULT_MAX_KM, claro=True)
+    else:
+        main()

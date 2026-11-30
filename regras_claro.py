@@ -52,6 +52,12 @@ GNB_ID_LENGTH = 22
 # Portadoras LTE TDD (EUtranCellTDD); o resto e FDD.
 PORTADORAS_TDD = {"B41", "B46", "B48"}
 
+# LAA (5 GHz nao licenciado): so SCell de agregacao de portadoras, nunca PCell —
+# portanto nunca ancora de EN-DC. Medido em 30/11/2026: as 54 celulas B46 tem
+# EUtranCellTDD.isLaa = true e nenhuma outra tem. Sai dos audits de PSCell/EN-DC,
+# mas CONTINUA nos audits LTE de co-site/co-setor (sCellCandidate, LB, CA).
+PORTADORAS_LAA = {"B46"}
+
 _GEOGRAFIA = Path(__file__).resolve().parent / "bundled_scripts" / "claro" / "claro_pr_geography.json"
 
 SEM_REGIAO = "Unmapped"
@@ -73,6 +79,13 @@ RADIOS_INDOOR = {"RD"}
 # "NR_X2" e o da Vivo. Use `ip_x2_por_no`, nao `isin` + `drop_duplicates`.
 ROTEADORES_X2 = ("NR", "NR_X2", "NR_ESS", "NR_S1")
 
+# Roteador que carrega o IP do X2 do LTE (TermPointToENB), EM ORDEM DE PREFERENCIA.
+# Medido em 30/11/2026 (rede inteira): dos 87.662 TermPointToENB com usedIpAddress
+# real, 85.012 usam o IP do Router=LTE_S1, 1.904 o do LTE e 44 o do LTE_850. Cada no
+# tem um so deles (LTE_S1: 2.118 nos, LTE: 55, LTE_850: 1). Na Vivo e LTE_X2 e,
+# na falta dele, LTE_OAM. Ao contrario do X2/Xn do NR, aqui o LTE_S1 E o certo.
+ROTEADORES_X2_LTE = ("LTE_S1", "LTE", "LTE_850")
+
 
 # ---------------------------------------------------------------------------
 # Nomes — versoes escalares
@@ -84,15 +97,17 @@ ROTEADORES_X2 = ("NR", "NR_X2", "NR_ESS", "NR_S1")
 # No Downloader a lista e a mesma da trava do servidor (operator_profiles).
 
 
-def ip_x2_por_no(df: pd.DataFrame, col_no: str = "eNB", col_router: str = "RouterId") -> pd.DataFrame:
-    """Uma linha por no: a do roteador de X2/Xn de maior preferencia (ROTEADORES_X2).
+def ip_x2_por_no(df: pd.DataFrame, col_no: str = "eNB", col_router: str = "RouterId",
+                 roteadores: tuple = ROTEADORES_X2) -> pd.DataFrame:
+    """Uma linha por no: a do roteador de X2 de maior preferencia (`roteadores`).
 
-    No sem nenhum desses roteadores fica de fora — nunca cair no IP de gerencia
-    (vr_OAM) ou de S1 do LTE, que criaria um TermPoint que nao sobe.
+    Padrao: X2/Xn do NR (ROTEADORES_X2). Para o X2 do LTE passe ROTEADORES_X2_LTE.
+    No sem nenhum desses roteadores fica de fora — no NR, nunca cair no IP de
+    gerencia (vr_OAM) ou de S1 do LTE, que criaria um TermPoint que nao sobe.
     """
     if df is None or df.empty or col_router not in df.columns:
         return df.iloc[0:0] if df is not None else pd.DataFrame()
-    ordem = {r: i for i, r in enumerate(ROTEADORES_X2)}
+    ordem = {r: i for i, r in enumerate(roteadores)}
     d = df[df[col_router].astype(str).isin(ordem)].copy()
     d["_ordem_x2"] = d[col_router].astype(str).map(ordem)
     d = d.sort_values("_ordem_x2", kind="stable").drop_duplicates(subset=[col_no], keep="first")
@@ -185,6 +200,11 @@ def setor_serie(celulas: pd.Series) -> pd.Series:
 
 def portadora_serie(celulas: pd.Series) -> pd.Series:
     return partes_celula_serie(celulas)["portadora"].fillna("")
+
+
+def eh_laa_serie(celulas: pd.Series) -> pd.Series:
+    """True para celula LTE LAA (portadora B46). Ver PORTADORAS_LAA."""
+    return portadora_serie(celulas).isin(PORTADORAS_LAA)
 
 
 def municipio_serie(nomes: pd.Series) -> pd.Series:

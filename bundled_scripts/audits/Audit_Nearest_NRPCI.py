@@ -33,6 +33,7 @@ este arquivo), com colunas extras no fim.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -63,7 +64,7 @@ BASE_COLUMNS = [
 EXTRA_COLUMNS = ["Band", "DL_NR_ARFCN", "administrativeState", "cellState", "Vendor"]
 
 
-def read_cells(path: Path) -> pd.DataFrame:
+def read_cells(path: Path, operator="vivo") -> pd.DataFrame:
     """Le o cellref_5g e devolve uma linha por celula com PCI e coordenada."""
     cells = pd.read_excel(path)
     missing = [c for c in BASE_COLUMNS + EXTRA_COLUMNS if c not in cells.columns]
@@ -73,12 +74,20 @@ def read_cells(path: Path) -> pd.DataFrame:
     cells = cells[BASE_COLUMNS + EXTRA_COLUMNS].copy()
     cells = cells.dropna(subset=["SiteID", "Cellname", "Latitude", "Longitude", "NR_PCI"])
     # Mesmo filtro do audit antigo: SiteID iniciado por T fica fora.
-    cells = cells[cells["SiteID"].astype(str).str[0] != "T"]
+    if operator == "vivo":
+        cells = cells[cells["SiteID"].astype(str).str[0] != "T"]
     cells["NR_PCI"] = cells["NR_PCI"].astype(int)
 
     # Frequencia usada na comparacao. Zero = frequencia automatica no no.
     arfcn = pd.to_numeric(cells["DL_NR_ARFCN"], errors="coerce")
     arfcn = arfcn.where(arfcn > 0)
+    if operator == "claro":
+        # The Claro cellref already uses the effective SSB. A band can have
+        # multiple configured SSB frequencies, especially n261.
+        cells["Freq"] = arfcn
+        cells["Obs"] = ""
+        print(f"Células Claro sem ARFCN efetivo: {arfcn.isna().sum()}.")
+        return cells.dropna(subset=["Freq"]).reset_index(drop=True)
     band_mode = arfcn.groupby(cells["Band"].astype(str)).agg(
         lambda s: s.mode().iloc[0] if s.notna().any() else np.nan
     )
@@ -161,8 +170,8 @@ def print_summary(result: pd.DataFrame, max_km: float) -> None:
     print(resumo.to_string())
 
 
-def run(cellref_file: Path, output_file: Path, max_km: float) -> pd.DataFrame:
-    cells = read_cells(cellref_file)
+def run(cellref_file: Path, output_file: Path, max_km: float, operator="vivo") -> pd.DataFrame:
+    cells = read_cells(cellref_file, operator)
     result = nearest_same_pci(cells)
     result = result[result["Distancia_km"] <= max_km].reset_index(drop=True)
 
@@ -177,6 +186,10 @@ def run(cellref_file: Path, output_file: Path, max_km: float) -> pd.DataFrame:
 
 
 def main() -> None:
+    if len(sys.argv) == 4 and sys.argv[1] in ("vivo", "claro"):
+        operator, cellref, output = sys.argv[1:]
+        run(Path(cellref), Path(output), DEFAULT_MAX_KM, operator)
+        return
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cellref", type=Path, default=DEFAULT_CELLREF_FILE)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_FILE)

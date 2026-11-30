@@ -183,12 +183,39 @@ class MissingGUtranFreqRelationTests(unittest.TestCase):
 
 
 class CarrierAggregationTests(unittest.TestCase):
-    def test_w27_parameters_and_four_tx_condition_apply_per_enb_on_both_operators(self):
+    def test_claro_uses_the_network_standard_in_the_four_parameters_where_it_differs(self):
+        from bundled_scripts.audits.Audit_CarrierAggregation import CLARO_PR, VIVO_W27
+
+        self.assertEqual({k for k in VIVO_W27 if CLARO_PR[k] != VIVO_W27[k]},
+                         {'caPreemptionThreshold', 'dynamicSCellSelectionMethod',
+                          'fourLayerMimoPreferred', 'pdcchEnhancedLaForVoLTE'})
+        nodes = ('BAY1004_1', 'BAY1004_2', 'BAY1004_3')
+        with tempfile.TemporaryDirectory() as directory:
+            paths = audits.ClaroPaths(directory)
+            raw = paths.folder('raw')
+            raw.mkdir(parents=True)
+            claro = {name: values[0] for name, values in CLARO_PR.items()}
+            parameters = [dict(claro, eNB=nodes[0]),  # padrao da Claro: sem desvio, mesmo com 4 Tx
+                          dict(claro, eNB=nodes[1], caPreemptionThreshold='50'),  # valor da Vivo
+                          dict(claro, eNB=nodes[2], dynamicSCellSelectionMethod='PRIORITIZED')]
+            pd.DataFrame(parameters).to_csv(raw / 'CarrierAggregationFunction.txt', sep='\t', index=False)
+            pd.DataFrame([(n, 4) for n in nodes], columns=['ManagedElement', 'noOfTxAntennas']).to_csv(
+                raw / 'SectorCarrier.txt', sep='\t', index=False)
+            item = audits.selected_audits(['carrier-aggregation'], op.CLARO)[0]
+            with redirect_stdout(StringIO()):
+                output = audits.execute_audit(item, 27, paths=paths)[0]
+            result = pd.read_excel(output)
+        self.assertEqual(result.eNB.tolist(), list(nodes[1:]))
+        self.assertEqual(result.UF.tolist(), ['BAY', 'BAY'])
+        self.assertEqual(result.caPreemptionThreshold_C.tolist(), [1, 0])
+        self.assertEqual(result.dynamicSCellSelectionMethod_C.tolist(), [0, 1])
+        self.assertEqual(result.fourLayerMimoPreferred_C.tolist(), [0, 0])
+
+    def test_w27_parameters_and_four_tx_condition_apply_per_enb_on_vivo(self):
         from bundled_scripts.audits.Audit_CarrierAggregation import VIVO_W27
 
         for operator, nodes, uf in (
             ('vivo', ('MABC1_AM', 'MABC2_AM', 'MABC3_AM'), 'AM'),
-            ('claro', ('BAY1004_1', 'BAY1004_2', 'BAY1004_3'), 'BAY'),
         ):
             with self.subTest(operator=operator), tempfile.TemporaryDirectory() as directory:
                 paths = (audits.VivoPaths(op.vivo_folders(directory)) if operator == 'vivo'

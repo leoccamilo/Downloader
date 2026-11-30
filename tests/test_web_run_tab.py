@@ -38,7 +38,7 @@ class RunTabButtonTests(unittest.TestCase):
 class AuditSelectionTests(unittest.TestCase):
     def test_ready_audits_start_checked_without_saved_selection(self):
         source = (WEB / 'audits.js').read_text(encoding='utf-8')
-        self.assertNotIn('setItem', source)
+        self.assertIn('const previous = loaded ? selected() : loadDefaults()', source)
         self.assertIn("previous === null ? item.ready", source)
 
 

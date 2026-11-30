@@ -1,15 +1,22 @@
 /* Audit notebook selection and streaming execution. */
 (() => {
   'use strict';
-  // Every ready audit starts checked when the page opens. The selection is not saved:
-  // a saved one left audits added later unchecked, and they silently did not run.
-  try { opStorage.removeItem('downloader_audit_selection'); } catch (_) {}
+  const DEFAULTS_KEY = 'downloader_audit_defaults';
+  function loadDefaults() {
+    try {
+      const value = JSON.parse(opStorage.getItem(DEFAULTS_KEY));
+      return Array.isArray(value) ? value : null;
+    } catch (_) {
+      return null;
+    }
+  }
   let entries = [];
   let controller = null;
   let loaded = false;
   const el = id => document.getElementById(id);
   const selected = () => Array.from(document.querySelectorAll('.audit-checkbox:checked'), cb => cb.value);
   function syncSelection() {
+    el('btn-audits-save-defaults').disabled = !loaded || Boolean(controller);
     el('btn-run-audits').disabled = Boolean(controller) || selected().length === 0;
     el('btn-run-audits').innerHTML = `<i class="bi bi-play-fill"></i> Executar selecionados (${selected().length})`;
   }
@@ -84,9 +91,10 @@
     if (controller) return;
     el('btn-run-audits').disabled = true;
     el('btn-audits-refresh').disabled = true;
+    el('btn-audits-save-defaults').disabled = true;
     el('audits-summary').textContent = 'Verificando audits e entradas…';
     // "Verificar entradas" keeps what was checked by hand during this visit.
-    const previous = loaded ? selected() : null;
+    const previous = loaded ? selected() : loadDefaults();
     try {
       const response = await fetch(`${WORKFLOW_API_BASE}/api/audits`);
       if (!response.ok) throw new Error(`Não foi possível verificar os audits (HTTP ${response.status}).`);
@@ -188,6 +196,14 @@
     el('btn-audits-clear').addEventListener('click', () => {
       document.querySelectorAll('.audit-checkbox').forEach(node => { node.checked = false; });
       syncSelection();
+    });
+    el('btn-audits-save-defaults').addEventListener('click', () => {
+      try {
+        opStorage.setItem(DEFAULTS_KEY, JSON.stringify(selected()));
+        el('audits-status').textContent = 'Seleção padrão salva para esta operadora.';
+      } catch (_) {
+        el('audits-status').textContent = 'Falha ao salvar a seleção padrão neste navegador.';
+      }
     });
     el('btn-run-audits').addEventListener('click', run);
     el('btn-cancel-audits').addEventListener('click', () => controller?.abort());

@@ -18,7 +18,7 @@ import weekly_workflow
 class BundledSourcesTests(unittest.TestCase):
     def test_scripts_are_shipped_without_saved_notebook_outputs(self):
         manifest = json.loads((bundled.SCRIPT_ROOT / 'manifest.json').read_text(encoding='utf-8'))
-        self.assertEqual(len(manifest['scripts']), 24)
+        self.assertEqual(len(manifest['scripts']), 31)
         for entry in manifest['scripts']:
             path = bundled.SCRIPT_ROOT / entry['file']
             # The manifest preserves source hashes across Git checkout line endings.

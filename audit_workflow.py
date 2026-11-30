@@ -72,7 +72,7 @@ class ClaroPaths:
     def __init__(self, root=None):
         root = Path(root or operator_profiles.DEFAULT_CLARO_ROOT)
         self.folders = {role: str(root / subfolder) for role, subfolder in (
-            ('raw', 'Dumps'), ('processed', 'MOs'), ('reports', 'Relatorios'),
+            ('raw', 'Dumps'), ('processed', 'MOs'), ('reports', 'Relatorios'), ('references', 'Cellref'),
         )}
 
     def folder(self, role):
@@ -189,11 +189,12 @@ AUDITS.extend([
              operator_profiles.CLARO: dict(
                  inputs=[('raw', 'GUtranFreqRelation.txt'), ('raw', 'NRCellCU.txt'),
                          ('processed', 'EUtranCell_TDD_FDD.csv')],
-                 outputs=[('reports', '5G/5G Mobilidade/Missing_GUtranFreqRelation.xlsx')]),
+                 outputs=[('reports', 'LTE/LTE Mobilidade/Missing_GUtranFreqRelation_4G_5G.xlsx')]),
          }),
     dict(id='carrier-aggregation', title='Carrier Aggregation LTE',
          path=str(AUDIT_SCRIPTS / 'Audit_CarrierAggregation.py'),
-         note='Consistency MO CA por eNB com o baseline Vivo W27. Selecione CarrierAggregationFunction e SectorCarrier no dump.',
+         note='Consistency MO CA por eNB com o baseline Vivo W27 (na Claro, o padrão medido da rede em 4 parâmetros). '
+              'Selecione CarrierAggregationFunction e SectorCarrier no dump.',
          operator_files={
              operator_profiles.VIVO: dict(
                  inputs=[('raw', 'CarrierAggregationFunction.txt'), ('raw', 'SectorCarrier.txt')],
@@ -205,10 +206,134 @@ AUDITS.extend([
 ])
 
 
+for item in AUDITS:
+    if item['id'] == 'nearest-nrpci':
+        item['operator_files'] = {
+            operator: {'inputs': [('references', 'cellref_5g.xlsx')],
+                       'outputs': [('reports', item['outputs'][0].removeprefix('Vivo Reports/'))]}
+            for operator in (operator_profiles.VIVO, operator_profiles.CLARO)
+        }
+    if item['id'] in ('termpoint-status', 'ip-address', 'nrpci-neighbor-script'):
+        item['operator_files'] = {
+            operator_profiles.VIVO: {
+                'inputs': [('processed' if name.startswith('Dumps/') else 'references', Path(name).name)
+                           for name in item['inputs']],
+                'outputs': [('reports', name.removeprefix('Vivo Reports/')) for name in item['outputs']],
+            },
+            operator_profiles.CLARO: {
+                'inputs': [('processed', Path(name).name.replace('_{week}', '')) for name in item['inputs']],
+                'outputs': [('reports', name.removeprefix('Vivo Reports/')) for name in item['outputs']],
+            },
+        }
+
+
+PSCELL_CLARO = {
+    'path': str(AUDIT_SCRIPTS / 'Audit_PSCellChange_Claro.py'),
+    'note': 'Usa os critérios do MoB_Claro e gera os três relatórios de PSCell Change da Claro.',
+    'operator_files': {operator_profiles.CLARO: dict(
+        inputs=[('processed', name) for name in (
+            '5G_TermPointToGNodeB.txt', 'EUtranCell_TDD_FDD.csv', '5G_TermPointToGNB.txt',
+            '5G_NRCellRelation.txt', '5G_GUtranCellRelation.txt', '5G_NRCellCU.txt',
+            '5G_NRCellDU.txt', 'GUtranFreqRelation.txt', '5G_EUtranCellRelation.txt',
+            '5G_ExternalGUtranCell.txt', 'AddressIPv4.txt',
+        )] + [('references', 'EUtranCell_TDD_FDD.csv'), ('references', 'cellref_5g.xlsx')],
+        outputs=[('reports', f'5G/5G Mobilidade/{name}') for name in (
+            'Missing_TermPointToGNB_PSCellChange.xlsx',
+            'Missing_GUtranCellRelation_PSCellChange.csv',
+            'Missing_EUtranCellRelation_5g_4g_PSCellChange.xlsx',
+        )],
+    )},
+}
+
+
+CLARO_AUDIT_OVERRIDES = {
+    'scell-candidate': {
+        'path': str(AUDIT_SCRIPTS / 'Audit_sCellCandidate_Claro.py'),
+        'operator_files': {operator_profiles.CLARO: dict(
+            inputs=[('raw', 'EUtranCellRelation.txt'), ('references', 'EUtranCellRelation.txt'),
+                    ('references', 'EUtranCell_TDD_FDD.csv')],
+            outputs=[('reports', 'LTE/LTE Mobilidade/Audit_sCellCandidate.xlsx')],
+        )},
+    },
+    'missing-neighbor-city': {
+        'operator_files': {operator_profiles.CLARO: dict(
+            inputs=[('processed', 'EUtranCell_TDD_FDD.csv'), ('raw', 'EUtranFreqRelation.txt'),
+                    ('raw', 'EUtranFrequency.txt')],
+            outputs=[('reports', 'LTE/LTE Mobilidade/Missing Neighbor 4G_4G Cidade.xlsx')],
+        )},
+    },
+    'nrpci-planning': {
+        'operator_files': {operator_profiles.CLARO: dict(
+            inputs=[('reports', '5G/5G Mobilidade/Nearest_NRPCI_MG_BASE_N.xlsx'),
+                    ('references', 'cellref_5g.xlsx')],
+            outputs=[('reports', '5G/5G Mobilidade/Audit_NRPCI_Planning_ERICSSON.xlsx')],
+        )},
+    },
+    'missing-termpoint-enb': {
+        'path': str(AUDIT_SCRIPTS / 'Missing_TermPointToENB_Claro.py'),
+        'note': 'Verifica TermPoints LTE nos dois sentidos entre eNodeBs do mesmo site fisico.',
+        'operator_files': {operator_profiles.CLARO: dict(
+            inputs=[('processed', 'EUtranCell_TDD_FDD.csv'), ('raw', 'TermPointToENB.txt'),
+                    ('raw', 'ExternalENodeBFunction.txt'), ('processed', 'AddressIPv4.txt')],
+            outputs=[('reports', 'LTE/LTE Mobilidade/Missing_TermPointToENB_4G_4G.xlsx')],
+        )},
+    },
+    'pscell-change-v10': PSCELL_CLARO,
+    'pscell-endc': {
+        'path': str(AUDIT_SCRIPTS / 'Audit_PSCell_Endc_Claro.py'),
+        'note': 'Verifica as flags ENDC no GNBCUUPFunction, ENodeBFunction e GUtranCellRelation.',
+        'operator_files': {operator_profiles.CLARO: dict(
+            inputs=[('raw', 'GNBCUUPFunction.txt'), ('processed', 'ENodeBFunction.txt'),
+                    ('processed', '5G_GUtranCellRelation.txt')],
+            outputs=[('reports', '5G/5G Mobilidade/Audit_PSCell_Endc.xlsx')],
+        )},
+    },
+    'missing-eutranfreq-cosite': {
+        'path': str(AUDIT_SCRIPTS / 'Missing_EUtranFreqRelation_Claro.py'),
+        'note': 'Confere os EARFCNs LTE ativos do mesmo site físico em cada célula ativa da Claro.',
+        'operator_files': {operator_profiles.CLARO: dict(
+            inputs=[('processed', 'EUtranCell_TDD_FDD.csv'), ('raw', 'EUtranFreqRelation.txt'),
+                    ('raw', 'EUtranFrequency.txt')],
+            outputs=[('reports', 'LTE/LTE Mobilidade/Missing EUtranFreqRelation_cosite_4G_4G.xlsx')],
+        )},
+    },
+    'capacity-state': {
+        'path': str(AUDIT_SCRIPTS / 'Audit_CapacityState_Claro.py'),
+        'note': 'Usa a licença LTE CXC4012367 e soma a largura de banda por eNodeB Claro.',
+        'operator_files': {operator_profiles.CLARO: dict(
+            inputs=[('raw', 'CapacityState.txt'), ('processed', 'EUtranCell_TDD_FDD.csv')],
+            outputs=[('reports', 'LTE/LTE Parametros/Audit_CapacityState.xlsx')],
+        )},
+    },
+    'termpoint-gnb-distance': {
+        'path': str(AUDIT_SCRIPTS / 'Audit_TermPointToGNB_Distance_Claro.py'),
+        'note': 'Mesmo cálculo da Vivo: site do eNB no cellref LTE e gNB alvo no cellref_5g.',
+        'operator_files': {operator_profiles.CLARO: dict(
+            inputs=[('processed', '5G_TermPointToGNB.txt'),
+                    ('references', 'EUtranCell_TDD_FDD.csv'), ('references', 'cellref_5g.xlsx')],
+            outputs=[('reports', '5G/5G Mobilidade/TermPointToGNB_Distancia.xlsx')],
+        )},
+    },
+}
+nrpci_script = next(item for item in AUDITS if item['id'] == 'nrpci-neighbor-script')
+CLARO_AUDIT_OVERRIDES['nrpci-neighbor'] = {
+    'path': nrpci_script['path'],
+    'note': 'Na Claro, as duas opções de NRPCI Neighbor usam o mesmo script e geram o mesmo relatório.',
+    'operator_files': nrpci_script['operator_files'],
+}
+
+
+def audits_for(operator):
+    for item in AUDITS:
+        override = CLARO_AUDIT_OVERRIDES.get(item['id']) if operator == operator_profiles.CLARO else None
+        yield {**item, **override} if override else item
+
+
 def resolved_files(item, key, week, paths=None):
     paths = paths or VivoPaths()
     if 'operator_files' in item:
-        return [paths.folder(role) / name for role, name in item['operator_files'][paths.operator][key]]
+        return [paths.folder(role) / name.format(week=week)
+                for role, name in item['operator_files'][paths.operator][key]]
     return [paths.path(Path('C:/') / value.format(week=week)) for value in item[key]]
 
 
@@ -252,7 +377,7 @@ def check_audit(item, week, available_outputs=(), paths=None):
     except (ValueError, SyntaxError, KeyError) as exc:
         problems.append(str(exc))
     for name in sorted(imports):
-        if find_spec(name) is None:
+        if not path.with_name(name + ".py").is_file() and find_spec(name) is None:
             problems.append(f'Dependência ausente: {name}')
     for filename in resolved_files(item, 'inputs', week, paths):
         if not filename.is_file() and filename not in available_outputs:
@@ -262,7 +387,7 @@ def check_audit(item, week, available_outputs=(), paths=None):
         for prefix in ('EUtranCell_TDD_FDD', '5G_NRCellDU'):
             if len(list(references.glob(prefix + '_[0-9]*.txt'))) < 2:
                 problems.append(f'Histórico insuficiente: {references}/{prefix}_<semana>.txt (mínimo 2 semanas)')
-    if item['id'] == 'pscell-endc':
+    if item['id'] == 'pscell-endc' and paths.operator == operator_profiles.VIVO:
         if not (raw / 'GNBCUUPFunction.txt').is_file() and not list(raw.glob('GNBCUUPFunction_*_part*.parquet')):
             problems.append(f'Entrada bruta ausente: {raw}/GNBCUUPFunction.txt ou GNBCUUPFunction_*_part*.parquet')
     return problems
@@ -276,7 +401,9 @@ def catalog(folders=None, *, operator=operator_profiles.VIVO, claro_root=None):
     paths = ClaroPaths(claro_root) if operator == operator_profiles.CLARO else VivoPaths(folders)
     week = int(datetime.today().strftime('%U')) + 1
     entries = []
-    for item in AUDITS:
+    for item in audits_for(operator):
+        if operator == operator_profiles.CLARO and item['id'] in ('new-sites', 'cell-subscription-capacity'):
+            continue
         entry = {key: value for key, value in item.items() if key != 'operator_files'}
         entry.update(path=Path(item['path']).name, embedded=True)
         if not supports_operator(item, operator):
@@ -305,7 +432,7 @@ def selected_audits(identifiers, operator=operator_profiles.VIVO):
     for item in reversed(AUDITS):
         if item['id'] in selection:
             selection.update(item.get('depends_on', []))
-    items = [item for item in AUDITS if item['id'] in selection]
+    items = [item for item in audits_for(operator) if item['id'] in selection]
     blocked = [item['title'] for item in items if not supports_operator(item, operator)]
     if blocked:
         raise ValueError('Audits disponíveis somente para Vivo: ' + ', '.join(blocked))
@@ -341,7 +468,7 @@ def execute_audit(item, week, output_mapper=None, paths=None):
     for index, source in notebook_cells(item['path']):
         emit(item, 'running', cell=index)
         tree = ast.parse(source)
-        if item['id'] == 'pscell-change-v10':
+        if item['id'] == 'pscell-change-v10' and paths.operator == operator_profiles.VIVO:
             class AuditExcel(ast.NodeTransformer):
                 def visit_Call(self, node):
                     self.generic_visit(node)

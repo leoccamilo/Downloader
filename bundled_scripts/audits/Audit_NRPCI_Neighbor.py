@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from pathlib import Path
 
 import pandas as pd
+import regras_claro as rc
 
 
 DEFAULT_EXTERNAL_FILE = Path("C:/Dumps/LTE_total/5G_ExternalNRCellCU.txt")
@@ -45,6 +47,11 @@ def latest_week(weekly_dir: Path) -> int:
 
 
 def run(external_file: Path, weekly_dir: Path, week: int, output_file: Path) -> pd.DataFrame:
+    return compare(external_file, weekly_dir / f"5G_NRCellDU_{week}.txt",
+                   weekly_dir / f"5G_NRCellCU_{week}.txt", output_file, "vivo")
+
+
+def compare(external_file, du_file, cu_file, output_file, operator):
     external = pd.read_csv(
         external_file,
         sep="\t",
@@ -53,14 +60,14 @@ def run(external_file: Path, weekly_dir: Path, week: int, output_file: Path) -> 
     )
 
     du = pd.read_csv(
-        weekly_dir / f"5G_NRCellDU_{week}.txt",
+        du_file,
         sep="\t",
         encoding="ISO-8859-1",
         usecols=["UF", "eNB", "nRCellDUId", "nRPCI", "operationalState"],
         low_memory=False,
     ).rename(columns={"nRCellDUId": "nRCell"})
     cu = pd.read_csv(
-        weekly_dir / f"5G_NRCellCU_{week}.txt",
+        cu_file,
         sep="\t",
         encoding="ISO-8859-1",
         usecols=["UF", "eNB", "nRCellCUId", "CGI"],
@@ -77,9 +84,11 @@ def run(external_file: Path, weekly_dir: Path, week: int, output_file: Path) -> 
         }
     )
 
-    audit = pd.merge(external, nrcell, left_on=["CGI"], right_on=["CGI_tgt"], how="inner")
+    audit = pd.merge(external.dropna(subset=["CGI"]), nrcell.dropna(subset=["CGI_tgt"]),
+                     left_on=["CGI"], right_on=["CGI_tgt"], how="inner")
     audit = audit[audit["nRPCI"] != audit["nRPCI_nRCell"]]
-    audit.insert(0, "Regional", audit["UF"].replace(REGIONAL))
+    regional = audit["UF"].map(rc.regiao) if operator == "claro" else audit["UF"].replace(REGIONAL)
+    audit.insert(0, "Regional", regional)
 
     # No que tem a External precisa ter pelo menos uma celula ENABLED.
     nos_ativos = (
@@ -96,7 +105,6 @@ def run(external_file: Path, weekly_dir: Path, week: int, output_file: Path) -> 
     output_file.parent.mkdir(parents=True, exist_ok=True)
     audit.to_excel(output_file, index=False)
 
-    print(f"Semana dos MOs: {week}")
     print(f"Externals com nRPCI diferente do real: {len(audit):,}")
     if len(audit):
         print(audit.groupby("Regional").size().to_string())
@@ -105,6 +113,10 @@ def run(external_file: Path, weekly_dir: Path, week: int, output_file: Path) -> 
 
 
 def main() -> None:
+    if len(sys.argv) == 6 and sys.argv[1] in ("vivo", "claro"):
+        operator, external, du, cu, output = sys.argv[1:]
+        compare(Path(external), Path(du), Path(cu), Path(output), operator)
+        return
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--external", type=Path, default=DEFAULT_EXTERNAL_FILE)
     parser.add_argument("--pasta-semanal", type=Path, default=DEFAULT_WEEKLY_DIR)

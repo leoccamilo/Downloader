@@ -57,8 +57,8 @@ MANDO_HEADER = ["C_UTRANCell_Name", "C_Status", "CC_NodebID", "C_Face", "C_Tech"
                 "A_Azimuth_TN", "A_Mechanical_Tilt", "C_Electrical_Tilt", "A_Height_AGL_Ft",
                 "AC_H_Beam_Width_Deg", "AC_Model", "C_MIMO_Type", "A_Coverage", "CS_Class",
                 "CS_Op_Cluster", "CS_Morphology"]
-# Only cell A is in MANDO: B falls back to the sector letter, the NR cell of
-# sector A inherits the LTE azimuth of the same site + sector.
+# Only cell A is in MANDO: B gets the site position but no azimuth (nothing is
+# estimated); the NR cell of sector A inherits the LTE azimuth of the same sector.
 MANDO_ROWS = [[CELL_A, "On Air", NODE, "A", "LTE", "SJU Test Site", "San Juan", "18.40", "-66.05",
                "18.40", "-66.05", "30", "2", "4", "100", "65", "ANT-1", "4T4R", "Outdoor", "Macro",
                "CL_San Juan", "Urban"]]
@@ -95,27 +95,38 @@ class ClaroCellrefTests(unittest.TestCase):
 
     def test_writes_the_files_process_mos_reads(self):
         for name in ("EUtranCell_TDD_FDD.csv", "EUtranCell_TDD_FDD.txt", "cellref_5g.xlsx",
-                     "EUtranCellRelation.txt", "5G_NRCellDU.txt", "cadastro_alertas.xlsx",
-                     "cadastro_resumo.json"):
+                     "EUtranCellRelation.txt", "5G_NRCellDU.txt", "cadastro_resumo.json"):
             self.assertTrue((self.out / name).is_file(), name)
+        # Removed on 2026-11-30: nobody in the Downloader reads them.
+        for name in ("cadastro_alertas.xlsx", "AddressIPv4_X2.txt"):
+            self.assertFalse((self.out / name).exists(), name)
         self.assertEqual((self.summary["celulas_lte"], self.summary["celulas_nr"]), (2, 1))
+        self.assertEqual(self.summary["celulas_sem_azimute"], 1)
 
-    def test_lte_physical_fields_and_their_source(self):
+    def test_lte_physical_fields_come_only_from_mando(self):
         with open(self.out / "EUtranCell_TDD_FDD.csv", encoding="latin-1", newline="") as handle:
-            rows = {r["CELL"]: r for r in csv.DictReader(handle)}
+            reader = csv.DictReader(handle)
+            rows = {r["CELL"]: r for r in reader}
+        for column in ("Coord_Fonte", "Azimute_Fonte", "Alerta"):
+            self.assertNotIn(column, reader.fieldnames)
         a, b = rows[CELL_A], rows[CELL_B]
         self.assertEqual((a["UF"], a["Site"], a["Setor"], a["CGI"]), ("SJU", "SJU1029", "A", "330110-771100-11"))
-        self.assertEqual((float(a["Azimute"]), a["Azimute_Fonte"], a["Coord_Fonte"]), (30.0, "mando", "mando"))
+        self.assertEqual(float(a["Azimute"]), 30.0)
         self.assertAlmostEqual(float(a["Altura"]), 30.5)  # 100 ft
-        # B: not in MANDO -> site coordinates still from MANDO, azimuth from the letter.
-        self.assertEqual((b["Coord_Fonte"], float(b["Latitude"])), ("mando", 18.40))
-        self.assertEqual((float(b["Azimute"]), b["Azimute_Fonte"]), (120.0, "padrao_setor"))
-        self.assertIn("cell not in MANDO", b["Alerta"])
+        # B: not in MANDO -> the site position is in MANDO, but no azimuth is invented.
+        self.assertEqual(float(b["Latitude"]), 18.40)
+        self.assertEqual(b["Azimute"], "")
+
+    def test_sector_azimuth_is_the_mode_never_an_average(self):
+        # Mean of 8 and 115 would be a direction no antenna has.
+        self.assertEqual(cadastro_claro._moda_azimute(__import__("pandas").Series([8, 8, 115, 115, 115])), 115.0)
+        # Tie between 350 and 10 with the same circular spread -> smaller value (Vivo rule).
+        self.assertEqual(cadastro_claro._moda_azimute(__import__("pandas").Series([350, 10, 10, 350, 0])), 10.0)
 
     def test_nr_cell_inherits_the_sector_azimuth(self):
         import pandas as pd
         nr = pd.read_excel(self.out / "cellref_5g.xlsx", dtype=str).set_index("Cellname")
-        self.assertEqual(nr.loc[NR_A, "Azimuth_Fonte"], "mando_setor")
+        self.assertNotIn("Azimuth_Fonte", nr.columns)
         self.assertEqual(float(nr.loc[NR_A, "Azimuth"]), 30.0)
         self.assertEqual(nr.loc[NR_A, "CGI"], "330110-771100-1")
         self.assertEqual(nr.loc[NR_A, "DL_NR_ARFCN"], "432590")  # ssbFrequency 0 = chosen by the node

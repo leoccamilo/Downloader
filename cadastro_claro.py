@@ -13,35 +13,28 @@ Saidas:
     EUtranCellRelation.txt          relacoes 4G->4G da rede inteira (lista de
                                     sites e vizinhas dinamicas), com o alvo resolvido
     5G_NRCellDU.txt, Slot.txt       rede inteira, para a lista de sites
-    AddressIPv4_X2.txt              IP de X2/Xn (Router NR) de todos os nos, para o
-                                    Audit IPAddress conferir vizinho fora do cluster
-    cadastro_alertas.xlsx           celula a celula, o que veio de reserva e o que diverge
     cadastro_resumo.json            numeros da geracao
 
-Como cada campo FISICO e preenchido (coluna `*_Fonte` diz qual valeu):
+Campos FISICOS — so o que o MANDO tem, como o cellref da Vivo so usa o science:
 
-    coordenada  1) MANDO, posicao do SITE (L_Latitude/L_Longitude)
-                2) XML (latitude/longitude da EUtranCell, mediana do site)
+    coordenada  MANDO, posicao do SITE (L_Latitude/L_Longitude)
     azimute     1) MANDO, a propria celula (A_Azimuth_TN)
-                2) MANDO, outra celula do mesmo site+setor (mesma tecnologia antes)
-                3) estimado pelas vizinhas LTE (ver `estimar_azimutes`)
-                4) padrao pela letra do setor (A=0, B=120, C=240)
+                2) MANDO, outra celula do mesmo site+setor (mesma tecnologia antes),
+                   pela MODA do setor (a mesma regra do cellref_LTE_v2 da Vivo)
+    tilts, altura, beamwidth, antena, MIMO: a propria celula; senao a irma do setor
 
-Medido em 14/10/2026 (rede W42 x MANDO de 14/09): 20.449 celulas nos dois,
-220 so na rede (188 herdam o azimute de uma irma do mesmo setor), 256 so no
-MANDO (ficam de fora: o Tool Box trabalha sobre o que existe na rede).
-
+Celula que o MANDO nao tem (nem uma irma do mesmo setor) fica EM BRANCO, como na
+Vivo: nada de estimar azimute pelas vizinhas, padrao pela letra ou coordenada do
+ENM (removidos em 30/11/2026 a pedido do usuario — dado inventado no cadastro).
 A coordenada da ANTENA do MANDO (A_*) nao e usada: em ~50 celulas ela esta
-claramente errada (ex.: FAJ1414 com a latitude copiada na longitude), enquanto
-a do site (L_*) bate com o XML em 99,9% delas. Divergencias viram alerta.
+claramente errada (ex.: FAJ1414 com a latitude copiada na longitude).
 
-Copia do `mob_toolbox/app/cadastro_claro.py` do MoB_Claro (commit b9a443e),
-rodada pelo Downloader como subprocesso (aba Cellrefs, modo Claro). O
-Downloader nao importa o MoB. Mudancas: import local (`regras_claro`), leitura
-dos TXT em latin-1 (o encoding que o xml_to_txt grava) e a linha de comando no
-fim (aceita a pasta do MANDO, trava contra pastas da Vivo). `construir` e o
-resto ficam como no original — ao trazer correcao do MoB, comparar a saida de
-novo byte a byte (ver alteracoes.md).
+Origem: `mob_toolbox/app/cadastro_claro.py` do MoB_Claro (commit b9a443e), rodada
+pelo Downloader como subprocesso (aba Cellrefs, modo Claro). O Downloader nao
+importa o MoB. Mudancas: import local (`regras_claro`), TXT em latin-1, linha de
+comando no fim (pasta do MANDO, trava contra pastas da Vivo) e, desde 30/11/2026,
+sem os campos inventados acima, sem as colunas Coord_Fonte/Azimute_Fonte/Alerta,
+sem cadastro_alertas.xlsx e sem AddressIPv4_X2.txt (ninguem no Downloader le).
 
     python cadastro_claro.py <pasta_txt_rede> <mando.csv | pasta do MANDO> <pasta_cadastro>
 """
@@ -64,9 +57,8 @@ import regras_claro as rc
 _ENCODING_TXT = 'latin-1'
 
 PES_PARA_METROS = 0.3048
-# Divergencia de posicao que vira alerta (km). Abaixo disso e arredondamento.
-LIMITE_ALERTA_KM = 0.5
-AZIMUTE_PADRAO = {"A": 0.0, "B": 120.0, "C": 240.0}
+# O cellref da Vivo grava Beamwidth = 65 em todas as celulas; aqui so quando o
+# MANDO nao tem a largura do feixe.
 BEAMWIDTH_PADRAO = 65.0
 
 COLUNAS_LTE = [
@@ -78,7 +70,6 @@ COLUNAS_LTE = [
     # --- so na Claro ---
     'Site', 'Setor', 'Portadora', 'Banda', 'Radio', 'Beamwidth', 'MechanicalTilt',
     'ElectricalTilt', 'MIMO', 'AntennaType', 'Classe', 'Cluster', 'Morfologia',
-    'Coord_Fonte', 'Azimute_Fonte', 'Alerta',
 ]
 
 COLUNAS_NR = [
@@ -90,7 +81,7 @@ COLUNAS_NR = [
     'Technology_Name', 'Category_Name',
     # --- so na Claro ---
     'Site', 'Setor', 'Portadora', 'Radio', 'MIMO', 'Classe', 'Cluster', 'Morfologia',
-    'operationalState', 'cellLocalId', 'CGI', 'Coord_Fonte', 'Azimuth_Fonte', 'Alerta',
+    'operationalState', 'cellLocalId', 'CGI',
 ]
 
 
@@ -119,8 +110,7 @@ def _coalesce(df: pd.DataFrame, *nomes: str) -> pd.Series:
 def _rede_lte(pasta: Path) -> pd.DataFrame:
     comuns = {'eNB', 'cellId', 'tac', 'physicalLayerCellIdGroup', 'physicalLayerSubCellId',
               'rachRootSequence', 'crsGain', 'cellRange', 'primaryPlmnReserved',
-              'primaryUpperLayerInd', 'administrativeState', 'operationalState',
-              'latitude', 'longitude'}
+              'primaryUpperLayerInd', 'administrativeState', 'operationalState'}
     fdd = _ler(pasta, "EUtranCellFDD", comuns | {'EUtranCellFDDId', 'eUtranCellFDDId',
                                                   'earfcndl', 'dlChannelBandwidth'})
     fdd['CELL'] = _coalesce(fdd, 'eUtranCellFDDId', 'EUtranCellFDDId')
@@ -144,10 +134,7 @@ def _rede_lte(pasta: Path) -> pd.DataFrame:
     mnc = lte['eNodeBPlmnId_mnc'].fillna(rc.MNC)
     ok = lte['eNBId'].notna() & lte['cellId'].notna()
     lte['CGI'] = np.where(ok, mcc + mnc + '-' + lte['eNBId'].astype(str) + '-' + lte['cellId'].astype(str), '')
-
-    xy = rc.decodifica_coordenadas(lte['latitude'], lte['longitude'])
-    lte['lat_xml'], lte['lon_xml'] = xy['Latitude'], xy['Longitude']
-    return lte.drop(columns=['latitude', 'longitude'])
+    return lte
 
 
 def _rede_nr(pasta: Path) -> pd.DataFrame:
@@ -261,146 +248,68 @@ def ler_mando(arquivo: Path) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# Azimute estimado pelas vizinhas (reserva)
+# Campos fisicos (so MANDO)
 # ---------------------------------------------------------------------------
 
-def _rumo_e_distancia(lat1, lon1, lat2, lon2):
-    la1, lo1, la2, lo2 = map(np.radians, (lat1, lon1, lat2, lon2))
-    dl = lo2 - lo1
-    rumo = (np.degrees(np.arctan2(np.sin(dl) * np.cos(la2),
-                                  np.cos(la1) * np.sin(la2) - np.sin(la1) * np.cos(la2) * np.cos(dl))) + 360) % 360
-    a = np.sin((la2 - la1) / 2) ** 2 + np.cos(la1) * np.cos(la2) * np.sin(dl / 2) ** 2
-    return rumo, 2 * 6371.0 * np.arcsin(np.sqrt(a))
+def _moda_azimute(serie: pd.Series) -> float:
+    """Moda do azimute; no empate, o de menor dispersao circular.
 
-
-def _media_circular(graus: pd.Series, pesos: Optional[pd.Series] = None, por=None):
-    r = np.radians(graus)
-    w = pesos if pesos is not None else pd.Series(1.0, index=graus.index)
-    s = (np.sin(r) * w).groupby(por).sum() if por is not None else (np.sin(r) * w).sum()
-    c = (np.cos(r) * w).groupby(por).sum() if por is not None else (np.cos(r) * w).sum()
-    return (np.degrees(np.arctan2(s, c)) + 360) % 360
-
-
-def estimar_azimutes(rel: pd.DataFrame, site_xy: pd.DataFrame) -> pd.Series:
-    """(site, setor) -> azimute estimado pela direcao das vizinhas LTE.
-
-    O ANR cria a relacao com quem o UE da celula enxerga, e o UE fica na FRENTE
-    da antena: a media circular dos rumos ate os sites vizinhos aponta para o
-    azimute. Peso = n * pref^2, onde n e quantas relacoes o setor tem com o site
-    alvo e pref = n / (relacoes do site inteiro com aquele alvo): o vizinho que
-    so ESTE setor enxerga e o que diz para onde ele aponta.
-
-    Sites com exatamente A, B e C sao ajustados juntos (offset unico + 0/120/240,
-    sentido horario — 94% dos sites do MANDO seguem esse sentido).
-
-    Validado contra o MANDO (3.069 setores): erro mediano 16 graus, 75% ate 30
-    e 89% ate 45. Por setor isolado seria 22 graus / 75% ate 45. E reserva: so
-    vale onde o MANDO nao tem a celula nem outra do mesmo setor.
+    Mesma regra do `circular_azimuth_mode` do cellref_LTE_v2 da Vivo. Media de
+    azimutes diferentes criaria uma direcao que nenhuma antena tem.
     """
-    r = rel.dropna(subset=['CELL_tgt']).copy()
-    r['site'] = rc.site_da_celula_serie(r['CELL'], r['eNB'])
-    r['setor'] = rc.setor_serie(r['CELL'])
-    r['site_t'] = rc.site_da_celula_serie(r['CELL_tgt'])
-    g = r.groupby(['site', 'setor', 'site_t']).size().rename('n').reset_index()
-    g = g[(g['site'] != g['site_t']) & (g['setor'] != '')]
-    g = g.join(site_xy, on='site').join(site_xy.rename(columns={'lat': 'lat_t', 'lon': 'lon_t'}), on='site_t')
-    g = g.dropna(subset=['lat', 'lon', 'lat_t', 'lon_t'])
-    if g.empty:
-        return pd.Series(dtype=float)
-    g['rumo'], g['dist'] = _rumo_e_distancia(g['lat'], g['lon'], g['lat_t'], g['lon_t'])
-    g = g[(g['dist'] > 0.05) & (g['dist'] < 15)]
-    g['pref'] = g['n'] / g.groupby(['site', 'site_t'])['n'].transform('sum')
-    peso = g['pref'] ** 2 * g['n']
-    est = _media_circular(g['rumo'], peso, por=[g['site'], g['setor']])
+    v = pd.to_numeric(serie, errors='coerce').dropna() % 360
+    if v.empty:
+        return np.nan
+    contagem = v.value_counts()
+    candidatos = contagem[contagem == contagem.max()].index.to_numpy(dtype=float)
+    if len(candidatos) == 1:
+        return float(candidatos[0])
+    valores = v.to_numpy(dtype=float)
 
-    e = est.rename('az').reset_index()
-    abc = e[e['setor'].isin(['A', 'B', 'C'])].copy()
-    completos = abc.groupby('site')['setor'].transform('nunique') == 3
-    abc = abc[completos]
-    if not abc.empty:
-        k = abc['setor'].map({'A': 0, 'B': 1, 'C': 2})
-        off = (abc['az'] - 120 * k) % 360
-        theta = _media_circular(off, por=abc['site'])
-        ajustado = (abc['site'].map(theta) + 120 * k) % 360
-        est.loc[list(zip(abc['site'], abc['setor']))] = ajustado.values
-    return est
+    def dispersao(c):
+        return float(np.abs((valores - c + 180) % 360 - 180).sum())
+
+    return float(min(candidatos, key=lambda c: (dispersao(c), c)))
 
 
-# ---------------------------------------------------------------------------
-# Montagem do cadastro
-# ---------------------------------------------------------------------------
-
-def _distancia_km(lat1, lon1, lat2, lon2):
-    return _rumo_e_distancia(lat1, lon1, lat2, lon2)[1]
+def _primeiro_modo(s: pd.Series):
+    m = s.dropna().mode()
+    return m.iloc[0] if not m.empty else np.nan
 
 
-def _fisico(rede: pd.DataFrame, mando: pd.DataFrame, rel: Optional[pd.DataFrame],
-            log: Callable[[str], None]) -> pd.DataFrame:
-    """Campos fisicos para cada celula da rede (LTE e NR juntas).
+def _fisico(rede: pd.DataFrame, mando: pd.DataFrame, log: Callable[[str], None]) -> pd.DataFrame:
+    """Campos fisicos para cada celula da rede (LTE e NR juntas), so do MANDO.
 
-    `rede`: colunas cell, no, tec, lat_xml, lon_xml (NR sem coordenada propria).
+    `rede`: colunas cell, no, tec. Celula sem dado no MANDO (nem dela nem de uma
+    irma do mesmo site+setor) fica em branco — como no cellref da Vivo.
     """
     df = rede.copy()
     df['site'] = rc.site_da_celula_serie(df['cell'], df['no'])
     df['setor'] = rc.setor_serie(df['cell'])
     m = mando.set_index('cell')
-    em_mando = df['cell'].isin(m.index)
 
-    # ---------- coordenada: por SITE ----------
-    xy_mando = mando.dropna(subset=['lat_site', 'lon_site']).groupby('site')[['lat_site', 'lon_site']].median()
-    xy_rede = df.dropna(subset=['lat_xml', 'lon_xml']).groupby('site')[['lat_xml', 'lon_xml']].median()
-    df['Latitude'] = df['site'].map(xy_mando['lat_site'])
-    df['Longitude'] = df['site'].map(xy_mando['lon_site'])
-    df['Coord_Fonte'] = np.where(df['Latitude'].notna(), 'mando', '')
-    falta = df['Latitude'].isna()
-    df.loc[falta, 'Latitude'] = df.loc[falta, 'site'].map(xy_rede['lat_xml'])
-    df.loc[falta, 'Longitude'] = df.loc[falta, 'site'].map(xy_rede['lon_xml'])
-    df.loc[falta & df['Latitude'].notna(), 'Coord_Fonte'] = 'rede'
-
-    alertas = {i: [] for i in df.index}
-
-    def alerta(mask, texto):
-        for i in df.index[mask.fillna(False)]:
-            alertas[i].append(texto)
-
-    # MANDO x rede, no nivel do site
-    comp = xy_mando.join(xy_rede, how='inner')
-    comp['km'] = _distancia_km(comp['lat_site'], comp['lon_site'], comp['lat_xml'], comp['lon_xml'])
-    longe = set(comp.index[comp['km'] > LIMITE_ALERTA_KM])
-    alerta(df['site'].isin(longe), f'site position in MANDO more than {LIMITE_ALERTA_KM} km away from the ENM position')
-    # antena x site, no proprio MANDO
-    ant = mando.dropna(subset=['lat_antena', 'lat_site']).copy()
-    ant['km'] = _distancia_km(ant['lat_site'], ant['lon_site'], ant['lat_antena'], ant['lon_antena'])
-    ant_longe = set(ant.loc[ant['km'] > LIMITE_ALERTA_KM, 'cell'])
-    alerta(df['cell'].isin(ant_longe), 'MANDO antenna far from the site (antenna coordinates ignored)')
+    # ---------- coordenada: posicao do SITE no MANDO ----------
+    xy = mando.dropna(subset=['lat_site', 'lon_site']).groupby('site')[['lat_site', 'lon_site']].median()
+    df['Latitude'] = df['site'].map(xy['lat_site'])
+    df['Longitude'] = df['site'].map(xy['lon_site'])
 
     # ---------- campos da propria celula no MANDO ----------
     for col in ['azimute', 'tilt_mec', 'tilt_ele', 'altura_m', 'beamwidth', 'antena', 'mimo',
-                'site_type', 'site_name', 'classe', 'cluster', 'morfologia', 'no_mando', 'face_mando']:
+                'site_type', 'site_name', 'classe', 'cluster', 'morfologia']:
         df[col] = df['cell'].map(m[col])
-    df['Azimute_Fonte'] = np.where(df['azimute'].notna(), 'mando', '')
 
-    alerta(~em_mando, 'cell not in MANDO')
-    alerta(em_mando & df['no_mando'].notna() & (df['no_mando'] != df['no']),
-           'node in MANDO differs from the node in the network')
-    alerta(em_mando & df['face_mando'].notna() & (df['face_mando'] != df['setor']),
-           'MANDO sector (C_Face) differs from the letter in the cell name')
-
-    # ---------- irmas do mesmo setor (mesma tecnologia antes, depois qualquer) ----------
+    # ---------- irmas do mesmo setor no MANDO (mesma tecnologia antes, depois qualquer) ----------
     num = ['tilt_mec', 'tilt_ele', 'altura_m', 'beamwidth']
+    base = mando[mando['setor'].fillna('') != '']
     for chave in (['site', 'setor', 'tec'], ['site', 'setor']):
-        base = mando.dropna(subset=['azimute'])
         if base.empty:
             break
-        az = _media_circular(base['azimute'], por=[base[c] for c in chave])
-        az.index.names = chave
+        az = base.dropna(subset=['azimute']).groupby(chave)['azimute'].agg(_moda_azimute)
         outros = base.groupby(chave)[num].median()
-        texto = base.groupby(chave)[['antena', 'mimo', 'site_type']].agg(
-            lambda s: s.mode().iloc[0] if not s.mode().empty else np.nan)
+        texto = base.groupby(chave)[['antena', 'mimo', 'site_type']].agg(_primeiro_modo)
         idx = pd.MultiIndex.from_frame(df[chave])
-        falta = df['azimute'].isna()
-        df.loc[falta, 'azimute'] = az.reindex(idx).values[falta.values]
-        df.loc[falta & df['azimute'].notna(), 'Azimute_Fonte'] = 'mando_setor'
+        f = df['azimute'].isna()
+        df.loc[f, 'azimute'] = az.reindex(idx).values[f.values]
         for c in num:
             f = df[c].isna()
             df.loc[f, c] = outros[c].reindex(idx).values[f.values]
@@ -409,43 +318,17 @@ def _fisico(rede: pd.DataFrame, mando: pd.DataFrame, rel: Optional[pd.DataFrame]
             df.loc[f, c] = texto[c].reindex(idx).values[f.values]
 
     # nome do site e dados de site: qualquer celula do site no MANDO
-    por_site = mando.groupby('site')[['site_name', 'classe', 'cluster', 'morfologia']].agg(
-        lambda s: s.dropna().mode().iloc[0] if not s.dropna().mode().empty else np.nan)
+    por_site = mando.groupby('site')[['site_name', 'classe', 'cluster', 'morfologia']].agg(_primeiro_modo)
     for c in ['site_name', 'classe', 'cluster', 'morfologia']:
         f = df[c].isna()
         df.loc[f, c] = df.loc[f, 'site'].map(por_site[c])
 
-    # ---------- estimativa pelas vizinhas LTE ----------
-    falta = df['azimute'].isna()
-    if falta.any() and rel is not None and not rel.empty:
-        site_xy = df.dropna(subset=['Latitude']).groupby('site')[['Latitude', 'Longitude']].median()
-        site_xy.columns = ['lat', 'lon']
-        est = estimar_azimutes(rel, site_xy)
-        idx = pd.MultiIndex.from_frame(df[['site', 'setor']])
-        df.loc[falta, 'azimute'] = est.reindex(idx).values[falta.values]
-        df.loc[falta & df['azimute'].notna(), 'Azimute_Fonte'] = 'estimado_vizinhas'
-        # NR do mesmo setor herda o que o LTE estimou
-        falta = df['azimute'].isna()
-        if falta.any():
-            lte_setor = _media_circular(df.loc[df['Azimute_Fonte'] == 'estimado_vizinhas', 'azimute'],
-                                        por=[df.loc[df['Azimute_Fonte'] == 'estimado_vizinhas', 'site'],
-                                             df.loc[df['Azimute_Fonte'] == 'estimado_vizinhas', 'setor']])
-            if len(lte_setor):
-                df.loc[falta, 'azimute'] = lte_setor.reindex(idx).values[falta.values]
-                df.loc[falta & df['azimute'].notna(), 'Azimute_Fonte'] = 'estimado_vizinhas'
-
-    # ---------- padrao pela letra ----------
-    falta = df['azimute'].isna()
-    df.loc[falta, 'azimute'] = df.loc[falta, 'setor'].map(AZIMUTE_PADRAO).fillna(0.0)
-    df.loc[falta, 'Azimute_Fonte'] = 'padrao_setor'
-    alerta(df['Azimute_Fonte'].isin(['estimado_vizinhas', 'padrao_setor']),
-           'azimuth not taken from MANDO (see Azimute_Fonte)')
-    alerta(df['Latitude'].isna(), 'no coordinates (neither MANDO nor ENM) — left off the map')
-
     df['beamwidth'] = df['beamwidth'].fillna(BEAMWIDTH_PADRAO)
-    df['site_type'] = df['site_type'].fillna('Outdoor')
-    df['Alerta'] = [' | '.join(alertas[i]) for i in df.index]
     df['azimute'] = df['azimute'].round(1)
+    sem_xy, sem_az = int(df['Latitude'].isna().sum()), int(df['azimute'].isna().sum())
+    if sem_xy or sem_az:
+        log(f"  [WARN] not in MANDO (left blank): {sem_xy} cells without coordinates, "
+            f"{sem_az} without azimuth")
     return df
 
 
@@ -479,12 +362,10 @@ def construir(pasta_rede, arquivo_mando, pasta_saida,
     log(f"  {len(mando):,} cells in MANDO")
 
     rede = pd.concat([
-        pd.DataFrame({'cell': lte['CELL'], 'no': lte['eNB'], 'tec': '4',
-                      'lat_xml': lte['lat_xml'], 'lon_xml': lte['lon_xml']}),
-        pd.DataFrame({'cell': nr['nRCellCUId'], 'no': nr['eNB'], 'tec': '5',
-                      'lat_xml': np.nan, 'lon_xml': np.nan}),
+        pd.DataFrame({'cell': lte['CELL'], 'no': lte['eNB'], 'tec': '4'}),
+        pd.DataFrame({'cell': nr['nRCellCUId'], 'no': nr['eNB'], 'tec': '5'}),
     ], ignore_index=True)
-    fis = _fisico(rede, mando, rel, log)
+    fis = _fisico(rede, mando, log)
     fis_lte = fis[fis['tec'] == '4'].drop_duplicates(subset=['no', 'cell']).set_index(['no', 'cell'])
     fis_nr = fis[fis['tec'] == '5'].drop_duplicates(subset=['no', 'cell']).set_index(['no', 'cell'])
 
@@ -516,9 +397,6 @@ def construir(pasta_rede, arquivo_mando, pasta_saida,
     out['Classe'] = f['classe'].values
     out['Cluster'] = f['cluster'].values
     out['Morfologia'] = f['morfologia'].values
-    out['Coord_Fonte'] = f['Coord_Fonte'].values
-    out['Azimute_Fonte'] = f['Azimute_Fonte'].values
-    out['Alerta'] = f['Alerta'].values
     out = out[COLUNAS_LTE].sort_values(['UF', 'eNB', 'CELL'])
     out.to_csv(pasta_saida / 'EUtranCell_TDD_FDD.csv', index=False, encoding='ISO-8859-1', errors='replace')
     out.to_csv(pasta_saida / 'EUtranCell_TDD_FDD.txt', sep='\t', index=False, encoding='ISO-8859-1', errors='replace')
@@ -583,9 +461,6 @@ def construir(pasta_rede, arquivo_mando, pasta_saida,
     ok = n5['gNBId'].notna() & n5['cellLocalId'].notna()
     c5['CGI'] = np.where(ok, c5['MCC'].astype(str) + c5['MNC'].astype(str) + '-' + n5['gNBId'].astype(str)
                          + '-' + n5['cellLocalId'].astype(str), '')
-    c5['Coord_Fonte'] = f['Coord_Fonte'].values
-    c5['Azimuth_Fonte'] = f['Azimute_Fonte'].values
-    c5['Alerta'] = f['Alerta'].values
     c5 = c5[COLUNAS_NR].sort_values(['UF', 'SiteID', 'Cellname'])
     for col in ['GNodeBID', 'NCI', 'DL_NR_ARFCN', 'NR_PCI', 'MCC', 'MNC', 'NR_TrackingAreaCode']:
         c5[col] = pd.to_numeric(c5[col], errors='coerce').astype('Int64')
@@ -602,29 +477,12 @@ def construir(pasta_rede, arquivo_mando, pasta_saida,
         _ler(pasta_rede, "Slot").to_csv(pasta_saida / 'Slot.txt', sep='\t', index=False)
     except FileNotFoundError:
         pass
-    # IP de X2/Xn (Router NR) de TODOS os nos: o Audit IPAddress confere por ele o
-    # TermPoint cujo vizinho esta fora do cluster (Guaynabo: 65 de 576
-    # TermPointToGNB ficavam sem conferencia).
-    try:
-        ip = _ler(pasta_rede, "AddressIPv4")
-        ip['IP_address'] = ip['usedAddress'].astype(str).str.extract(r'([^/]+)', expand=False)
-        ip = ip[~ip['IP_address'].isin(['', 'nan', '0.0.0.0'])]
-        ip = rc.ip_x2_por_no(ip, col_router='Router')[['eNB', 'Router', 'IP_address']]
-        ip.insert(0, 'UF', rc.municipio_serie(ip['eNB']))
-        ip.to_csv(pasta_saida / 'AddressIPv4_X2.txt', sep='\t', index=False)
-        log(f"AddressIPv4_X2 (whole network): {len(ip):,} nodes")
-    except (FileNotFoundError, KeyError) as e:
-        log(f"[WARN] AddressIPv4_X2 not written: {e}")
+    # Saidas que este gerador deixou de produzir em 30/11/2026: apagar a copia
+    # velha para ninguem ler um arquivo de outra geracao.
+    for velho in ('AddressIPv4_X2.txt', 'cadastro_alertas.xlsx'):
+        (pasta_saida / velho).unlink(missing_ok=True)
 
-    # ---------------- alertas e resumo ----------------
-    al_lte = out[out['Alerta'] != ''][['Regional', 'UF', 'eNB', 'CELL', 'Coord_Fonte', 'Azimute_Fonte', 'Alerta']]
-    al_lte = al_lte.rename(columns={'CELL': 'Celula', 'eNB': 'No', 'Azimute_Fonte': 'Azimute_Fonte'})
-    al_nr = c5[c5['Alerta'] != ''][['REGION', 'UF', 'SiteID', 'Cellname', 'Coord_Fonte', 'Azimuth_Fonte', 'Alerta']]
-    al_nr = al_nr.rename(columns={'REGION': 'Regional', 'SiteID': 'No', 'Cellname': 'Celula',
-                                  'Azimuth_Fonte': 'Azimute_Fonte'})
-    alertas = pd.concat([al_lte.assign(Tecnologia='4G'), al_nr.assign(Tecnologia='5G')], ignore_index=True)
-    alertas.to_excel(pasta_saida / 'cadastro_alertas.xlsx', index=False)
-
+    # ---------------- resumo ----------------
     so_mando = sorted(set(mando['cell']) - set(fis['cell']))
     resumo = {
         'gerado_em': datetime.now().isoformat(timespec='seconds'),
@@ -636,9 +494,8 @@ def construir(pasta_rede, arquivo_mando, pasta_saida,
         'relacoes_alvo_resolvido': float(round(rel['CELL_tgt'].notna().mean(), 4)),
         'celulas_fora_do_mando': int((~fis['cell'].isin(mando['cell'])).sum()),
         'celulas_so_no_mando': len(so_mando),
-        'azimute_fonte': fis['Azimute_Fonte'].value_counts().to_dict(),
-        'coordenada_fonte': fis['Coord_Fonte'].replace('', 'sem').value_counts().to_dict(),
-        'celulas_com_alerta': int((fis['Alerta'] != '').sum()),
+        'celulas_sem_coordenada': int(fis['Latitude'].isna().sum()),
+        'celulas_sem_azimute': int(fis['azimute'].isna().sum()),
         'segundos': round(time.time() - t0, 1),
     }
     with open(pasta_saida / 'cadastro_resumo.json', 'w', encoding='utf-8') as fjs:

@@ -42,7 +42,7 @@ CITY_KEYS = ["Regional", "UF", "MUNICIPIO"]
 RELATION_KEYS = ["UF", "eNB", "CELL", "earfcndl_raw"]
 
 
-def read_active_cells(path: Path) -> pd.DataFrame:
+def read_active_cells(path: Path, claro=False) -> pd.DataFrame:
     """Le o inventario e retorna uma linha por celula LTE ativa."""
     columns = [
         "Regional",
@@ -54,7 +54,13 @@ def read_active_cells(path: Path) -> pd.DataFrame:
         "administrativeState",
         "operationalState",
     ]
+    if claro:
+        from regras_claro import nome_municipio
+
+        columns.remove("MUNICIPIO")
     cells = pd.read_csv(path, usecols=columns, encoding="ISO-8859-1")
+    if claro:
+        cells["MUNICIPIO"] = cells["UF"].map(nome_municipio)
     cells = cells.loc[
         cells["administrativeState"].eq("UNLOCKED")
         & cells["operationalState"].eq("ENABLED")
@@ -71,8 +77,17 @@ def read_active_cells(path: Path) -> pd.DataFrame:
         raise ValueError(
             f"{int(invalid_cell_name.sum())} celulas nao permitem calcular MID(CELL, 2, 3)"
         )
-    # Chave historica usada para contar eNBs no percentual municipal.
-    cells["eNB_contagem"] = cells["UF"] + cells["CELL"].str[1:4]
+    # Chave historica usada para contar eNBs no percentual municipal. Na Vivo,
+    # UF + MID(CELL, 2, 3) e o SITE fisico (eNBs de banda diferente na mesma torre
+    # contam uma vez). Na Claro o equivalente e o site do nome da celula
+    # (CAR1028_B41_... -> CAR1028), nunca o no: um site tem varios nos (_1, _2) e a
+    # TDD costuma ficar em no separado — contar por no diluia o percentual.
+    if claro:
+        from regras_claro import site_da_celula_serie
+
+        cells["eNB_contagem"] = site_da_celula_serie(cells["CELL"], cells["eNB"])
+    else:
+        cells["eNB_contagem"] = cells["UF"] + cells["CELL"].str[1:4]
 
     # Duplicidade da mesma CELL tornaria a lista virtual e o output instaveis.
     conflicts = (
@@ -289,12 +304,20 @@ def run_audit(
     frequency_file: Path,
     output_file: Path,
     threshold: float,
+    claro=False,
 ) -> pd.DataFrame:
-    cells = read_active_cells(cell_file)
+    cells = read_active_cells(cell_file, claro)
     city_frequencies = calculate_city_frequencies(cells, threshold)
     expected = build_expected_relations(cells, city_frequencies)
-    frequency_objects = read_frequency_objects(frequency_file)
-    existing = read_existing_relations(relation_file, frequency_objects)
+    if claro:
+        from Missing_EUtranFreqRelation_Claro import resolve_lte_frequencies
+
+        resolved, frequency_objects = resolve_lte_frequencies(cells, relation_file, frequency_file)
+        existing = resolved.merge(cells[["UF", "eNB", "CELL"]].drop_duplicates(), on=["eNB", "CELL"])
+        existing = existing.rename(columns={"earfcndl": "earfcndl_raw"})[RELATION_KEYS].drop_duplicates()
+    else:
+        frequency_objects = read_frequency_objects(frequency_file)
+        existing = read_existing_relations(relation_file, frequency_objects)
     missing = find_missing(expected, existing)
     result = add_frequency_labels(missing, frequency_objects)
 
@@ -327,6 +350,11 @@ def parse_args() -> argparse.Namespace:
 
 
 if __name__ == "__main__":
+    import sys
+
+    if sys.argv[1:2] == ["claro"]:
+        run_audit(*map(Path, sys.argv[2:]), threshold=30, claro=True)
+        sys.exit(0)
     args = parse_args()
     run_audit(
         cell_file=args.cell_file,
