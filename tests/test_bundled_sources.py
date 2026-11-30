@@ -18,10 +18,14 @@ import weekly_workflow
 class BundledSourcesTests(unittest.TestCase):
     def test_scripts_are_shipped_without_saved_notebook_outputs(self):
         manifest = json.loads((bundled.SCRIPT_ROOT / 'manifest.json').read_text(encoding='utf-8'))
-        self.assertEqual(len(manifest['scripts']), 21)
+        self.assertEqual(len(manifest['scripts']), 23)
         for entry in manifest['scripts']:
             path = bundled.SCRIPT_ROOT / entry['file']
-            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), entry['sha256'])
+            # The manifest preserves source hashes across Git checkout line endings.
+            source = path.read_bytes().replace(b'\r\n', b'\n')
+            hashes = {hashlib.sha256(content).hexdigest()
+                      for content in (source, source.replace(b'\n', b'\r\n'))}
+            self.assertIn(entry['sha256'], hashes, entry['file'])
             if path.suffix == '.ipynb':
                 document = json.loads(path.read_text(encoding='utf-8'))
                 for cell in document['cells']:

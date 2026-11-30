@@ -59,7 +59,7 @@ class CheckRequestTests(unittest.TestCase):
                                                    {"output_dir": "C:/Dumps/x"}, "C:/Dumps"))
 
     def test_vivo_only_endpoints_are_refused_for_claro(self):
-        for endpoint in ("/api/run-weekly-workflow", "/api/run-cellref", "/api/run-audits",
+        for endpoint in ("/api/run-weekly-workflow", "/api/run-cellref",
                          "/api/run-post-process-4", "/api/load-site-list"):
             self.assertIn("Not available for Claro", op.check_request(op.CLARO, endpoint, {}))
             self.assertIsNone(op.check_request(op.VIVO, endpoint, {}))
@@ -134,11 +134,24 @@ class ServerGuardTests(unittest.TestCase):
         geography = self.client.get("/api/claro/geography").get_json()
         self.assertEqual(len(geography["municipalities"]), 78)
 
-    def test_audit_catalog_is_blocked_for_claro_only(self):
-        claro = self.client.get("/api/audits", headers={op.HEADER_OPERATOR: "claro"}).get_json()
-        self.assertTrue(all(item["operator_blocked"] and not item["ready"] for item in claro["audits"]))
+    def test_claro_catalog_only_allows_audits_that_support_claro(self):
+        claro_root = "C:/Test Claro"
+        claro = self.client.get("/api/audits", headers={
+            op.HEADER_OPERATOR: "claro", op.HEADER_CLARO_ROOT: claro_root,
+        }).get_json()
+        available = [item for item in claro["audits"] if not item.get("operator_blocked")]
+        self.assertEqual([item["id"] for item in available], ["load-balancing", "missing-gutranfreq"])
+        self.assertTrue(all(op.is_under(path, claro_root)
+                            for item in available for path in item["inputs"] + item["outputs"]))
+        self.assertTrue(all(not item["ready"] for item in claro["audits"] if item.get("operator_blocked")))
         vivo = self.client.get("/api/audits").get_json()
         self.assertFalse(any(item.get("operator_blocked") for item in vivo["audits"]))
+
+    def test_claro_cannot_start_vivo_only_audits_in_a_mixed_selection(self):
+        response = self.post("/api/run-audits", {"audit_ids": ["load-balancing", "nrpci-planning"]}, "claro")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("NRPCI Planning", response.get_json()["error"])
+        self.assertFalse(self.server._workflow_lock.locked())
 
     def test_parser_keeps_5g_to_4g_relations_only_for_claro(self):
         calls = []

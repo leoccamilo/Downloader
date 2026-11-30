@@ -112,6 +112,21 @@
       "file": "audits/Audit_NRPCI_Neighbor.py",
       "sha256": "a21f202f911e9630b9849dc415b2ec9a702c6462cf3ce8744ccd8331344ef34c",
       "original_sha256": "a21f202f911e9630b9849dc415b2ec9a702c6462cf3ce8744ccd8331344ef34c"
+    },
+    {
+      "file": "audits/Audit_LoadBalancing.py",
+      "sha256": "50b13c63457fa9b8eb3d148b8a15cd04131ed355cd2670499f507ed5145b3347",
+      "original_sha256": "be88482fc9ff3faec3214a244ef6256511f653004b73af36e9174be07efd8dc6",
+      "adaptation": "LoadBalancing.sql and loadBalancing.xlsx adapted to Vivo and Claro PR ENM exports."
+    },
+    {
+      "file": "audits/Missing_GUtranFreqRelation.py",
+      "sha256": "2c7e2b5b71ae99b0094171ace2919da7c36e25ac870b5946715a4d4d7562ac24",
+      "original_sha256": "83f495c6091bbbc5d470a946d08ad3e19e7d1606bac22fd7d57fe1ce81674a31",
+      "adaptation": "Vivo legacy co-site audit used for both operators, with Claro MoB report columns.",
+      "reference_sources": {
+        "mob_missing_gutranfreq.py": "368f98ac3e7f4fb412e8bcd20e980a351bb3c03ad35ec03c20fa056a6590f38c"
+      }
     }
   ]
 }

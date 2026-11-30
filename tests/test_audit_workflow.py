@@ -7,8 +7,179 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pandas as pd
+
 import audit_workflow as audits
+import operator_profiles as op
 import server_downloader as server
+
+
+class LoadBalancingTests(unittest.TestCase):
+    def test_vivo_checks_same_node_site_code_and_raw_sector(self):
+        records = [
+            ('MABC1_AM', 'TABC11', '72411-123-11', 1800),
+            ('MABC1_AM', 'VABC11', '72411-123-21', 3350),
+            ('MABC1_AM', 'ZABC14', '72411-123-34', 9510),
+            ('MABC1_AM', 'VXYZ11', '72411-123-41', 3350),
+            ('MABC2_AM', 'ZABC11', '72411-124-51', 9510),
+        ]
+        relations = [
+            ('MABC1_AM', 'TABC11', 'wrong-label', '0.0', 'ManagedElement=MABC1_AM,vsDataEUtranCellFDD=VABC11'),
+            ('MABC1_AM', 'TABC11', 'VABC11', 'NOT_ALLOWED', ''),
+            ('MABC1_AM', 'TABC11', 'ZABC14', 'NOT_ALLOWED', ''),
+            ('MABC1_AM', 'TABC11', 'VXYZ11', 'NOT_ALLOWED', ''),
+            ('MABC1_AM', 'TABC11', '72411-124-51', 'NOT_ALLOWED', ''),
+            ('MABC1_AM', 'VABC11', 'TABC11', 'OFFLOAD', ''),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            paths = audits.VivoPaths(op.vivo_folders(directory))
+            self.write_inputs(paths, records, relations, 'references')
+            with self.run_audit(paths) as workbook:
+                self.assertEqual(workbook.sheet_names, ['loadBalancing SP', 'loadBalancing MG_BASE_N'])
+                output = workbook.parse('loadBalancing MG_BASE_N')
+                self.assertEqual(list(zip(output.Cell_src, output.Cell_tgt)), [('TABC11', 'VABC11')])
+                self.assertEqual(output['earfcndl_target'].tolist(), [3350])
+                self.assertEqual(output['EUtranCellRelationId'].tolist(), ['wrong-label'])
+
+    def test_claro_uses_configured_external_target_and_sector_letter_across_nodes(self):
+        records = [
+            ('CAR1001_1', 'CAR1001_B66_4_RR_A_1', '330110-100-11', 66936),
+            ('CAR1001_2', 'CAR1001_B41_4_RR_A_3', '330110-101-23', 40150),
+            ('CAR1001_2', 'CAR1001_B41_4_RR_B_1', '330110-101-21', 40150),
+            ('CAR1002_1', 'CAR1002_B66_4_RR_A_1', '330110-102-11', 66936),
+        ]
+        source = records[0][:2]
+        prefix = 'vsDataExternalENodeBFunction=custom-node,vsDataExternalEUtranCellTDD='
+        relations = [
+            (*source, 'custom-relation', 'NOT_ALLOWED', prefix + '330110-101-21'),
+            (*source, 'another-sector', 'NOT_ALLOWED', prefix + records[2][1]),
+            (*source, '330110-102-11', 'NOT_ALLOWED', ''),
+            (*source, 'CAR1001_B41_4_RR_A_3', 'ALLOWED', prefix + records[1][1]),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            paths = audits.ClaroPaths(directory)
+            self.write_inputs(paths, records, relations, 'processed')
+            raw = paths.folder('raw')
+            (raw / 'ExternalENodeBFunction.txt').write_text(
+                'ManagedElement\texternalENodeBFunctionId\tpLMNId_mcc\tpLMNId_mnc\teNodeBId\n'
+                'CAR1001_1\tcustom-node\t330\t110\t101\n', encoding='utf-8')
+            (raw / 'ExternalEUtranCellTDD.txt').write_text(
+                'eNB\tExternalENodeBFunction\texternalEUtranCellTDDId\tlocalCellId\n'
+                'CAR1001_1\tcustom-node\t330110-101-21\t23\n', encoding='utf-8')
+
+            with self.run_audit(paths) as workbook:
+                output = workbook.parse('loadBalancing Claro')
+                self.assertEqual(output.Cell_tgt.tolist(), [records[1][1]])
+                self.assertEqual(output.eNB_tgt.tolist(), ['CAR1001_2'])
+                self.assertEqual(output.earfcndl_target.tolist(), [40150])
+
+    def write_inputs(self, paths, records, relations, role):
+        raw, inventory = paths.folder('raw'), paths.folder(role)
+        raw.mkdir(parents=True)
+        inventory.mkdir(parents=True)
+        pd.DataFrame(records, columns=['eNB', 'CELL', 'CGI', 'earfcndl']).to_csv(
+            inventory / 'EUtranCell_TDD_FDD.csv', index=False)
+        pd.DataFrame(relations, columns=['ManagedElement', 'EUtranCell', 'eUtranCellRelationId',
+                                         'loadBalancing', 'neighborCellRef']).to_csv(
+            raw / 'EUtranCellRelation.txt', sep='\t', index=False)
+
+    def run_audit(self, paths):
+        item = audits.selected_audits(['load-balancing'], paths.operator)[0]
+        self.assertEqual(audits.check_audit(item, 49, paths=paths), [])
+        with redirect_stdout(StringIO()):
+            result = audits.execute_audit(item, 49, paths=paths)
+        return pd.ExcelFile(result[0])
+
+
+class MissingGUtranFreqRelationTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.relations = root / 'GUtranFreqRelation.txt'
+        self.nr = root / 'NRCellCU.txt'
+        self.inventory = root / 'EUtranCell_TDD_FDD.csv'
+        self.output = root / 'report.xlsx'
+
+    def fixtures(self, lte_rows, nr_rows, relation_rows):
+        pd.DataFrame(lte_rows, columns=['eNB', 'CELL', 'Tipo', 'administrativeState']).to_csv(
+            self.inventory, index=False, encoding='utf-8-sig')
+        nr = pd.DataFrame(nr_rows, columns=['ManagedElement', 'nRCellDUId', 'cellState', 'nRFrequencyRef',
+                                           'ssbFrequency', 'ssbFrequencyAutoSelected', 'ssbSubCarrierSpacing'])
+        nr[['ManagedElement', 'nRCellDUId', 'cellState', 'nRFrequencyRef']].rename(
+            columns={'nRCellDUId': 'nRCellCUId'}).to_csv(self.nr, index=False, sep='\t')
+        nr.to_csv(self.nr.with_name('NRCellDU.txt'), index=False, sep='\t')
+        pd.DataFrame(relation_rows, columns=['eNB', 'ManagedElement', 'EUtranCellFDD', 'EUtranCellTDD',
+                                             'GUtranFreqRelationId', 'gUtranSyncSignalFrequencyRef']).to_csv(
+            self.relations, index=False, sep='\t')
+
+    def run_audit(self, operator):
+        import sys
+        item = audits.selected_audits(['missing-gutranfreq'], operator)[0]
+        arguments = [item['path'], operator, str(self.relations), str(self.nr), str(self.inventory), str(self.output)]
+        with patch.object(sys, 'argv', arguments), redirect_stdout(StringIO()):
+            namespace = {'__name__': '__main__'}
+            exec(compile(Path(item['path']).read_text(encoding='utf-8'), item['path'], 'exec'), namespace)
+        return pd.read_excel(self.output, dtype=str).fillna('')
+
+    def test_claro_checks_all_sectors_at_the_site_and_each_tdd_cell_separately(self):
+        first, second, other = 'BAY1004_B41_4_RR_A_1', 'BAY1004_B41_4_RR_A_2', 'BAY1004_B48_4_MR_B_1'
+        self.fixtures(
+            [('BAY1004_2', cell, 'TDD', '1 (UNLOCKED)') for cell in [first, second, other]] + [
+                ('BAY1004_1', 'BAY1004_B66_4_RR_A_1', 'FDD', 'LOCKED'),
+                ('BAY1005_2', 'BAY1005_B48_4_MR_B_1', 'TDD', 'UNLOCKED')],
+            [('BAY1004_3', 'BAY1004_261_5_MM_A_1', 'ACTIVE', 'NRFrequency=custom', '0.0', '2072827.0', '120'),
+             ('BAY1004_3', 'BAY1004_261_5_MM_A_2', 'ACTIVE', 'NRFrequency=2072827-120', '2072827', '', '120'),
+             ('BAY1004_3', 'BAY1004_261_5_MM_B_1', 'IDLE', 'NRFrequency=2076283-120', '2076283', '', '120')],
+            [('', 'BAY1004_2', '', second, 'custom-relation', 'GUtranSyncSignalFrequency=2072827-120')],
+        )
+        result = self.run_audit('claro')
+        self.assertEqual(result.EUtranCell.tolist(), [first, other])
+        self.assertEqual(result.MO_class.tolist(), ['EUtranCellTDD'] * 2)
+        self.assertEqual(result.GUtranSyncSignalFrequency.tolist(), ['2072827-120'] * 2)
+        self.assertEqual(result.NR_cells.tolist(), ['BAY1004_261_5_MM_A_1, BAY1004_261_5_MM_A_2'] * 2)
+
+    def test_vivo_checks_physical_site_in_hotels_and_uses_configured_arfcn(self):
+        self.fixtures(
+            [('MABC1_AM', 'TABC11', 'FDD', 'UNLOCKED'), ('MABC1_AM', 'VXYZ11', 'TDD', '1'),
+             ('MABC1_AM', 'UXYZ13', 'FDD', 'LOCKED')],
+            [('SXYZ1_AM', '5SXYZ12', 'ACTIVE', 'NRFrequency=627360-30', '627360', '', '30'),
+             ('SXYZ1_AM', '5SXYZ13', 'ACTIVE', 'NRFrequency=628000-30', '', '', ''),
+             ('SXYZ1_AM', '5RXYZ11', 'ACTIVE', 'NRFrequency=630000-30', '630000', '', '30')],
+            [('MABC1_AM', '', '', 'VXYZ11', 'NR_628000',
+              'ManagedElement=MABC1_AM,vsDataGUtranSyncSignalFrequency=custom')],
+        )
+        self.relations.with_name('GUtranSyncSignalFrequency.txt').write_text(
+            'eNB\tGUtranSyncSignalFrequencyId\tssbFrequency\nMABC1_AM\tcustom\t627360\n',
+            encoding='utf-8')
+        result = self.run_audit('vivo')
+        self.assertEqual(result.EUtranCell.tolist(), ['VXYZ11'])
+        self.assertEqual(result.Missing_GUtranFreqRelation.tolist(), ['628000'])
+        self.assertEqual(result.Existing_GUtranFreqRelations.tolist(), ['627360'])
+
+    def test_unresolved_frequency_reference_preserves_previous_report(self):
+        self.fixtures(
+            [('MABC1_AM', 'TABC11', 'FDD', 'UNLOCKED')],
+            [('MABC1_AM', '5SABC12', 'ACTIVE', 'NRFrequency=627360-30', '627360', '', '30')],
+            [('MABC1_AM', '', 'TABC11', '', 'NR_627360', 'GUtranSyncSignalFrequency=unresolved')],
+        )
+        self.output.write_bytes(b'previous report')
+        with self.assertRaisesRegex(ValueError, 'sem ARFCN resolvido'):
+            self.run_audit('vivo')
+        self.assertEqual(self.output.read_bytes(), b'previous report')
+
+    def test_empty_relation_dump_and_report_without_findings(self):
+        lte = [('MABC1_AM', 'TABC11', 'FDD', 'UNLOCKED')]
+        nr = [('MABC1_AM', '5SABC12', 'ACTIVE', 'NRFrequency=627360-30', '', '', '')]
+        self.fixtures(lte, nr, [])
+        self.nr.with_name('NRCellDU.txt').unlink()
+        result = self.run_audit('vivo')
+        self.assertEqual(result.Missing_GUtranFreqRelation.tolist(), ['627360'])
+        self.assertEqual(result.Existing_GUtranFreqRelations.tolist(), [''])
+        self.fixtures(lte, nr, [('MABC1_AM', '', 'TABC11', '', 'custom', 'GUtranSyncSignalFrequency=627360-30')])
+        self.assertTrue(self.run_audit('vivo').empty)
+        self.fixtures(lte, [], [])
+        self.assertTrue(self.run_audit('vivo').empty)
 
 
 class AuditWorkflowTests(unittest.TestCase):

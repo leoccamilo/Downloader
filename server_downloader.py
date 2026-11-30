@@ -466,6 +466,11 @@ def _request_vivo_root():
     return op_profiles.normalize_vivo_root(unquote(request.headers.get(op_profiles.HEADER_VIVO_ROOT) or ""))
 
 
+def _request_claro_root():
+    from urllib.parse import unquote
+    return unquote(request.headers.get(op_profiles.HEADER_CLARO_ROOT) or "").strip() or op_profiles.DEFAULT_CLARO_ROOT
+
+
 @app.before_request
 def operator_guard():
     """Refuse a job that would mix Vivo and Claro folders or rules, before it starts."""
@@ -475,9 +480,7 @@ def operator_guard():
     if operator is None:
         return Response("Unknown operator. Reload the page and choose VIVO or CLARO.\n", status=400, mimetype="text/plain")
     payload = request.get_json(force=True, silent=True)
-    from urllib.parse import unquote
-    claro_root = unquote(request.headers.get(op_profiles.HEADER_CLARO_ROOT) or "")
-    error = op_profiles.check_request(operator, request.path, payload, claro_root, _request_vivo_root())
+    error = op_profiles.check_request(operator, request.path, payload, _request_claro_root(), _request_vivo_root())
     if error:
         return Response(f"ERROR: {error}\n", status=400, mimetype="text/plain")
     return None
@@ -944,13 +947,14 @@ def api_run_weekly_workflow():
 @app.route("/api/audits", methods=["GET"])
 def api_audits():
     from audit_workflow import catalog
-    result = catalog(op_profiles.vivo_folders(_request_vivo_root()))
-    if _request_operator() == op_profiles.CLARO:
-        # The registered audits implement Vivo rules; show them, but never run them on Claro data.
-        for item in result["audits"]:
-            item.update(ready=False, operator_blocked=True,
-                        problems=["Not available for Claro yet: this audit uses Vivo rules."])
-    return jsonify(result)
+    operator = _request_operator()
+    vivo_root, claro_root = _request_vivo_root(), _request_claro_root()
+    if operator is None:
+        return jsonify(error="Unknown operator"), 400
+    error = op_profiles.check_request(operator, request.path, {}, claro_root, vivo_root)
+    if error:
+        return jsonify(error=error), 400
+    return jsonify(catalog(op_profiles.vivo_folders(vivo_root), operator=operator, claro_root=claro_root))
 
 
 @app.route("/api/run-audits", methods=["POST"])
@@ -959,19 +963,23 @@ def api_run_audits():
     data = request.get_json(silent=True) or {}
     if not isinstance(data, dict):
         return jsonify(error="Invalid audit selection"), 400
+    operator = _request_operator()
     try:
-        selected_audits(data.get("audit_ids"))
+        selected_audits(data.get("audit_ids"), operator)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    # The audit notebooks have the classic Vivo paths hard-coded; audit_workflow translates them.
-    folders = op_profiles.vivo_folders(_request_vivo_root())
+    config = {"audit_ids": data["audit_ids"], "operator": operator}
+    if operator == op_profiles.CLARO:
+        config["claro_root"] = _request_claro_root()
+    else:
+        config["folders"] = op_profiles.vivo_folders(_request_vivo_root())
 
     def stream():
         path = None
         try:
             fd, path = tempfile.mkstemp(suffix=".json", prefix="audit_config_")
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"audit_ids": data["audit_ids"], "folders": folders}, handle)
+                json.dump(config, handle)
             code = yield from _stream_checked_script(get_python_for_dump(), AUDIT_WORKFLOW_SCRIPT, [path])
             if code:
                 yield "\nAUDITS FAILED.\n"

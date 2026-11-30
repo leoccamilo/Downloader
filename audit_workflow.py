@@ -32,6 +32,8 @@ class VivoPaths:
     audit instead of writing somewhere unexpected. Classic folders = no change.
     """
 
+    operator = operator_profiles.VIVO
+
     def __init__(self, folders=None):
         self.folders = dict(folders or operator_profiles.VIVO_CLASSIC_FOLDERS)
         self.classic = all(str(self.folders.get(role, '')).lower() == path.lower()
@@ -62,6 +64,19 @@ class VivoPaths:
 
     def path(self, path):
         return Path(self.translate(str(path).replace('\\', '/')))
+
+
+class ClaroPaths:
+    operator = operator_profiles.CLARO
+
+    def __init__(self, root=None):
+        root = Path(root or operator_profiles.DEFAULT_CLARO_ROOT)
+        self.folders = {role: str(root / subfolder) for role, subfolder in (
+            ('raw', 'Dumps'), ('processed', 'MOs'), ('reports', 'Relatorios'),
+        )}
+
+    def folder(self, role):
+        return Path(self.folders[role])
 
 
 def audit(identifier, title, folder, notebook, inputs, outputs, note=''):
@@ -152,11 +167,37 @@ AUDITS.extend([
                   ['Dumps/LTE_Total/5G_ExternalNRCellCU.txt', 'Camilo/5G_NRCellDU_{week}.txt', 'Camilo/5G_NRCellCU_{week}.txt'],
                   ['Vivo Reports/5G/5G Mobilidade/Audit_NRPCI_ExternalNRCellCU.xlsx'],
                   'Versão Python integrada. Usa o mesmo destino do NRPCI Neighbor em notebook; se executar os dois, o último atualiza o arquivo.'),
+    dict(id='load-balancing', title='Load Balancing LTE',
+         path=str(AUDIT_SCRIPTS / 'Audit_LoadBalancing.py'),
+         note='Verifica relações LTE entre células do mesmo setor com loadBalancing = NOT_ALLOWED.',
+         operator_files={
+             operator_profiles.VIVO: dict(
+                 inputs=[('raw', 'EUtranCellRelation.txt'), ('references', 'EUtranCell_TDD_FDD.csv')],
+                 outputs=[('reports', 'LTE/LTE Mobilidade/loadBalancing.xlsx')]),
+             operator_profiles.CLARO: dict(
+                 inputs=[('raw', 'EUtranCellRelation.txt'), ('processed', 'EUtranCell_TDD_FDD.csv')],
+                 outputs=[('reports', 'LTE/LTE Mobilidade/loadBalancing.xlsx')]),
+         }),
+    dict(id='missing-gutranfreq', title='Missing GUtranFreqRelation 4G → 5G',
+         path=str(AUDIT_SCRIPTS / 'Missing_GUtranFreqRelation.py'),
+         note='Verifica, em cada célula LTE FDD/TDD desbloqueada, as frequências NR ativas no mesmo site.',
+         operator_files={
+             operator_profiles.VIVO: dict(
+                 inputs=[('raw', 'GUtranFreqRelation.txt'), ('raw', 'NRCellCU.txt'),
+                         ('references', 'EUtranCell_TDD_FDD.csv')],
+                 outputs=[('reports', 'LTE/LTE Mobilidade/Missing_GUtranFreqRelation_4G_5G.xlsx')]),
+             operator_profiles.CLARO: dict(
+                 inputs=[('raw', 'GUtranFreqRelation.txt'), ('raw', 'NRCellCU.txt'),
+                         ('processed', 'EUtranCell_TDD_FDD.csv')],
+                 outputs=[('reports', '5G/5G Mobilidade/Missing_GUtranFreqRelation.xlsx')]),
+         }),
 ])
 
 
 def resolved_files(item, key, week, paths=None):
     paths = paths or VivoPaths()
+    if 'operator_files' in item:
+        return [paths.folder(role) / name for role, name in item['operator_files'][paths.operator][key]]
     return [paths.path(Path('C:/') / value.format(week=week)) for value in item[key]]
 
 
@@ -183,7 +224,7 @@ def notebook_cells(path):
 
 def check_audit(item, week, available_outputs=(), paths=None):
     paths = paths or VivoPaths()
-    references, raw = paths.folder('references'), paths.folder('raw')
+    raw = paths.folder('raw')
     problems = []
     path = Path(item['path'])
     if not path.is_file():
@@ -206,6 +247,7 @@ def check_audit(item, week, available_outputs=(), paths=None):
         if not filename.is_file() and filename not in available_outputs:
             problems.append(f'Entrada ausente: {filename}')
     if item['id'] == 'new-sites':
+        references = paths.folder('references')
         for prefix in ('EUtranCell_TDD_FDD', '5G_NRCellDU'):
             if len(list(references.glob(prefix + '_[0-9]*.txt'))) < 2:
                 problems.append(f'Histórico insuficiente: {references}/{prefix}_<semana>.txt (mínimo 2 semanas)')
@@ -215,24 +257,34 @@ def check_audit(item, week, available_outputs=(), paths=None):
     return problems
 
 
-def catalog(folders=None):
-    paths = VivoPaths(folders)
+def supports_operator(item, operator):
+    return operator in item.get('operator_files', (operator_profiles.VIVO,))
+
+
+def catalog(folders=None, *, operator=operator_profiles.VIVO, claro_root=None):
+    paths = ClaroPaths(claro_root) if operator == operator_profiles.CLARO else VivoPaths(folders)
     week = int(datetime.today().strftime('%U')) + 1
     entries = []
     for item in AUDITS:
+        entry = {key: value for key, value in item.items() if key != 'operator_files'}
+        entry.update(path=Path(item['path']).name, embedded=True)
+        if not supports_operator(item, operator):
+            entries.append(dict(entry, ready=False, operator_blocked=True, inputs=[], outputs=[],
+                                problems=['Disponível para Vivo.']))
+            continue
         dependencies = [entry for entry in entries if entry['id'] in item.get('depends_on', [])]
         available = [Path(output) for entry in dependencies if entry['ready'] for output in entry['outputs']]
         problems = check_audit(item, week, available, paths)
         for dependency in dependencies:
             if not dependency['ready']:
                 problems.append(f"Audit necessário pendente: {dependency['title']}")
-        entries.append(dict(item, path=Path(item['path']).name, embedded=True, inputs=[str(p) for p in resolved_files(item, 'inputs', week, paths)],
+        entries.append(dict(entry, inputs=[str(p) for p in resolved_files(item, 'inputs', week, paths)],
                             outputs=[str(p) for p in resolved_files(item, 'outputs', week, paths)],
                             ready=not problems, problems=problems))
     return dict(week=week, audits=entries, folders=paths.folders)
 
 
-def selected_audits(identifiers):
+def selected_audits(identifiers, operator=operator_profiles.VIVO):
     if not isinstance(identifiers, list) or not identifiers or not all(isinstance(i, str) for i in identifiers):
         raise ValueError('Selecione pelo menos um audit.')
     known = {item['id'] for item in AUDITS}
@@ -242,7 +294,11 @@ def selected_audits(identifiers):
     for item in reversed(AUDITS):
         if item['id'] in selection:
             selection.update(item.get('depends_on', []))
-    return [item for item in AUDITS if item['id'] in selection]
+    items = [item for item in AUDITS if item['id'] in selection]
+    blocked = [item['title'] for item in items if not supports_operator(item, operator)]
+    if blocked:
+        raise ValueError('Audits disponíveis somente para Vivo: ' + ', '.join(blocked))
+    return items
 
 
 def emit(item, status, **details):
@@ -266,6 +322,11 @@ def execute_audit(item, week, output_mapper=None, paths=None):
         actual.parent.mkdir(parents=True, exist_ok=True)
     namespace = {'__name__': '__main__', '__file__': item['path']}
     namespace['write_audit_excel'] = write_audit_excel
+    script_args = []
+    if 'operator_files' in item:
+        destinations = [output_mapper(target) if output_mapper else target for target in outputs]
+        script_args = [paths.operator, *map(str, resolved_files(item, 'inputs', week, paths)),
+                       *map(str, destinations)]
     for index, source in notebook_cells(item['path']):
         emit(item, 'running', cell=index)
         tree = ast.parse(source)
@@ -279,7 +340,7 @@ def execute_audit(item, week, output_mapper=None, paths=None):
                     return node
             tree = AuditExcel().visit(tree)
             ast.fix_missing_locations(tree)
-        if output_mapper:
+        if not script_args and output_mapper:
             # Remap absolute paths during tests without editing source notebooks.
             class MapPaths(ast.NodeTransformer):
                 def visit_Constant(self, node):
@@ -291,7 +352,7 @@ def execute_audit(item, week, output_mapper=None, paths=None):
                     return node
             tree = MapPaths().visit(tree)
             ast.fix_missing_locations(tree)
-        elif not paths.classic:
+        elif not script_args and not paths.classic:
             # The notebooks keep their classic paths; point them at the Vivo root in use.
             class VivoFolders(ast.NodeTransformer):
                 def visit_Constant(self, node):
@@ -309,7 +370,7 @@ def execute_audit(item, week, output_mapper=None, paths=None):
             old_argv, old_path = sys.argv, sys.path[:]
             try:
                 if Path(item['path']).suffix.lower() == '.py':
-                    sys.argv = [item['path']]
+                    sys.argv = [item['path'], *script_args]
                     sys.path.insert(0, str(Path(item['path']).parent))
                 exec(compile(tree, f"{Path(item['path']).name}:cell_{index}", 'exec'), namespace)
             except SystemExit as exc:
@@ -342,9 +403,9 @@ def execute_audit(item, week, output_mapper=None, paths=None):
     return [str(p) for p in outputs]
 
 
-def run_audits(identifiers, folders=None):
-    paths = VivoPaths(folders)
-    items = selected_audits(identifiers)
+def run_audits(identifiers, folders=None, *, operator=operator_profiles.VIVO, claro_root=None):
+    items = selected_audits(identifiers, operator)
+    paths = ClaroPaths(claro_root) if operator == operator_profiles.CLARO else VivoPaths(folders)
     week = int(datetime.today().strftime('%U')) + 1
     # Check the entire selection before any report is overwritten.
     invalid = False
@@ -359,7 +420,9 @@ def run_audits(identifiers, folders=None):
     if invalid:
         raise ValueError('Verificação falhou. Nenhum audit foi iniciado.')
     print(f'Audits: {len(items)} | Semana dos notebooks: {week}', flush=True)
-    if not paths.classic:
+    if operator == operator_profiles.CLARO:
+        print(f"Pastas Claro: dumps {paths.folder('raw')} | relatórios {paths.folder('reports')}", flush=True)
+    elif not paths.classic:
         print(f"Pastas Vivo: referências {paths.folder('references')} | relatórios {paths.folder('reports')}", flush=True)
     for item in items:
         print(f"\nAudit: {item['title']}\nArquivo: {item['path']}", flush=True)
@@ -382,7 +445,8 @@ def main():
     args = parser.parse_args()
     try:
         config = json.loads(Path(args.config).read_text(encoding='utf-8'))
-        run_audits(config.get('audit_ids'), config.get('folders'))
+        run_audits(config.get('audit_ids'), config.get('folders'),
+                   operator=config.get('operator', operator_profiles.VIVO), claro_root=config.get('claro_root'))
     except Exception:
         traceback.print_exc()
         print('AUDITS FAILED.', flush=True)

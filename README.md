@@ -39,7 +39,7 @@ O botão no cabeçalho escolhe a operadora; a página recarrega com as
 configurações dela (ENMs, credenciais, pastas, escopo). A Vivo funciona como
 antes. A troca é bloqueada enquanto um dump, parser ou audit estiver rodando.
 
-Claro Puerto Rico (fase 1):
+Claro Puerto Rico:
 - ENMs: lista própria e editável (padrão `ENMSANTURCE`, `https://renmsanturce.prt.local/`).
 - Pastas: uma raiz editável no cartão **Claro folders** (padrão `C:/Claro_Reports`).
   Trocar a raiz move todas as pastas da Claro que ainda seguem a raiz antiga.
@@ -49,9 +49,10 @@ Claro Puerto Rico (fase 1):
 - **Executar: ENM Dump** = dump + XML/ZIP → TXT + **Process MOs** (regras da Claro, fase 3):
   grava em `C:/Claro_Reports/MOs` os mesmos arquivos do "Process MOs" do
   MoB_Claro (município, região, site, setor por letra, PLMN 330/110, alvo das
-  relações e TermPoints). A pasta tem de ser diferente da dos TXT. Cellref pelo
-  MANDO e audits da Claro virão nas próximas fases; até lá o servidor recusa os
-  fluxos com regras da Vivo quando a operadora é Claro.
+  relações e TermPoints). A pasta tem de ser diferente da dos TXT.
+- **Cellrefs** gera o cadastro LTE e NR a partir do MANDO. Na aba **Audits**,
+  **Load Balancing LTE** e **Missing GUtranFreqRelation 4G → 5G** estão disponíveis
+  para Claro e Vivo.
 - A Claro nunca usa as pastas da Vivo, e a Vivo nunca usa as da Claro
   (`operator_profiles.py`).
 
@@ -191,6 +192,27 @@ PSCell Change, `C:/Camilao`. Não são criadas pastas `.weekly_runs` ou
 Ao abrir a página, **todo audit com entradas disponíveis já vem marcado**. A seleção
 não fica salva no navegador: antes ficava, e audits cadastrados depois (Termpoint
 LOCKED/DISABLED e IP Address) apareciam desmarcados e não rodavam.
+
+**Load Balancing LTE** gera `LTE/LTE Mobilidade/loadBalancing.xlsx` na pasta
+de relatórios da operadora (`Relatorios` dentro da raiz Claro). Usa o
+`EUtranCellRelation.txt` bruto e o `EUtranCell_TDD_FDD.csv` das referências
+Vivo ou da pasta `MOs` da Claro. Os TXT dos objetos externos, quando presentes
+na pasta do dump, ajudam a resolver o alvo da relação. O relatório sinaliza
+relações LTE com `loadBalancing = NOT_ALLOWED`. Na Vivo, as células são
+comparadas pelo mesmo eNB, código de site da célula e dígito final do setor.
+Na Claro, usa-se o site físico e a letra do setor, inclusive entre nós do
+mesmo site.
+
+**Missing GUtranFreqRelation 4G → 5G** segue o critério de co-site da Vivo para
+as duas operadoras. Cada célula LTE FDD ou TDD desbloqueada é verificada contra
+todas as frequências SSB das células NR ativas do mesmo site físico, inclusive
+quando estão em outro setor ou nó. O relatório tem uma linha por célula
+LTE e frequência ausente. O audit usa `GUtranFreqRelation.txt` e
+`NRCellCU.txt` da pasta dos TXT brutos e o `EUtranCell_TDD_FDD.csv` das
+referências Vivo ou da pasta `MOs` da Claro. Quando disponível, usa o SSB
+de `NRCellDU.txt`, incluindo a frequência selecionada automaticamente.
+O Excel sai em `LTE/LTE Mobilidade` na pasta de relatórios da Vivo e em
+`5G/5G Mobilidade` na pasta de relatórios da Claro.
 
 **Sites Novos** compara os históricos existentes e atualiza também
 `C:/Vivo Reports/Historico Ativação/Historico_Ativação.xlsx`. O histórico é

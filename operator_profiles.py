@@ -18,7 +18,8 @@ every API call (header ``X-Downloader-Operator``). Rules here:
   on a Claro dump would silently produce wrong reports (UF = eNB[-2:], Hotel
   de BTS, PLMN 724/11...). The Claro processing of the MOs runs inside the
   parser pipeline (pos_processamento_claro.py) and the Claro cellref (MANDO)
-  has its own endpoint (cadastro_claro.py), refused for Vivo; audits come later.
+  has its own endpoint (cadastro_claro.py), refused for Vivo. The audit catalog
+  controls which audits support each operator.
 - A missing operator header means Vivo, so older clients keep working.
 """
 from __future__ import annotations
@@ -90,7 +91,6 @@ VIVO_ONLY_ENDPOINTS = {
     "/api/run-post-process-4": "the enrichment scripts use Vivo rules",
     "/api/run-post-process-5": "the enrichment scripts use Vivo rules",
     "/api/run-post-process-6": "the enrichment scripts use Vivo rules",
-    "/api/run-audits": "the registered audits use Vivo rules",
     "/api/update-site-list": "the site list is built from the Vivo cellrefs",
     "/api/save-site-list": "the site list is built from the Vivo cellrefs",
     "/api/load-site-list": "the site list is built from the Vivo cellrefs",

@@ -94,9 +94,9 @@
       entries = result.audits;
       loaded = true;
       render(previous);
-      el('audits-summary').textContent = entries.some(item => item.operator_blocked)
-        ? `${entries.length} audits registered — all use Vivo rules and are blocked for Claro until ported.`
-        : `${entries.filter(item => item.ready).length} de ${entries.length} audits com entradas disponíveis · semana ${result.week}. A verificação não confirma o conteúdo dos dados.`;
+      const supported = entries.filter(item => !item.operator_blocked);
+      el('audits-summary').textContent =
+        `${supported.filter(item => item.ready).length} de ${supported.length} audits com entradas disponíveis · semana ${result.week}. A verificação não confirma o conteúdo dos dados.`;
     } catch (error) {
       entries = [];
       loaded = false;
