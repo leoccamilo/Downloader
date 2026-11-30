@@ -12,18 +12,6 @@ import server_downloader as server
 
 
 class AuditWorkflowTests(unittest.TestCase):
-    def test_page_first_audits_are_registered(self):
-        # audits.js lists the audits a selection saved before 'downloader_audit_known'
-        # already covered; any other registered audit starts checked as new.
-        import re
-        source = (Path(__file__).resolve().parents[1] / 'web-tool' / 'audits.js').read_text(encoding='utf-8')
-        block = re.search(r'const firstAudits = \[(.*?)\];', source, re.S).group(1)
-        first = re.findall(r"'([^']+)'", block)
-        registered = [item['id'] for item in audits.AUDITS]
-        self.assertTrue(first and set(first) <= set(registered))
-        self.assertNotIn('termpoint-status', first)
-        self.assertNotIn('ip-address', first)
-
     def test_scell_candidate_requires_only_its_active_report(self):
         item = next(item for item in audits.AUDITS if item['id'] == 'scell-candidate')
         self.assertEqual(item['outputs'], ['Vivo Reports/LTE/LTE Mobilidade/Audit_sCellCandidate.xlsx'])

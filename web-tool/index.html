@@ -73,18 +73,19 @@
         </button>
       </li>
       <li class="nav-item ms-auto me-2 d-flex align-items-center" role="presentation">
-        <button class="btn btn-run-all btn-sm" type="button" id="btn-run-all" title="Execute Dump + complete audit workflow in sequence">
-          <i class="bi bi-rocket-takeoff"></i> Run All
+        <!-- Runs only what is selected on the open tab (label follows the tab); asks first. -->
+        <button class="btn btn-run-all btn-sm" type="button" id="btn-run-tab" title="Executa só o que está selecionado na aba aberta">
+          <i class="bi bi-rocket-takeoff"></i> <span id="btn-run-tab-label">Executar: ENM Dump</span>
         </button>
       </li>
     </ul>
 
-    <!-- Run All Modal -->
+    <!-- ENM Dump tab run (dump + workflow) progress -->
     <div class="modal fade" id="runAllModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
       <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content border-0">
           <div class="modal-header bg-dark text-white py-2">
-            <h6 class="modal-title"><i class="bi bi-rocket-takeoff"></i> Run All — <span id="run-all-phase">Preparing...</span></h6>
+            <h6 class="modal-title"><i class="bi bi-rocket-takeoff"></i> ENM Dump — <span id="run-all-phase">Preparing...</span></h6>
             <button type="button" class="btn btn-sm btn-outline-light" id="btn-run-all-close" data-bs-dismiss="modal" disabled>
               <i class="bi bi-x-lg"></i>
             </button>
@@ -430,7 +431,7 @@
                   <i class="bi bi-file-code"></i> XML Parser
                 </div>
                 <div class="card-body">
-                  <p class="text-muted small mb-2">Run All downloads the ENM dumps and runs the complete audit workflow below. Run Parser uses the selected ZIP / XML files.</p>
+                  <p class="text-muted small mb-2"><strong>Executar: ENM Dump</strong> (top bar, on this tab) downloads the ENM dumps and runs the complete workflow below. Run Parser uses the selected ZIP / XML files.</p>
                   <div class="mb-3">
                     <label class="form-label fw-bold small" for="parser-input-dir">Pasta de entrada (todos os ZIP / XML)</label>
                     <input class="form-control" id="parser-input-dir" value="C:/Dumps/todos_enms">
@@ -463,7 +464,7 @@
                       <input class="form-check-input" type="checkbox" id="chk-claro-process-mos" checked>
                       <label class="form-check-label fw-bold small" for="chk-claro-process-mos">Process MOs (Claro network rules)</label>
                     </div>
-                    <p class="text-muted small ms-4 mb-2">Run All = ENM dump → TXT per MO → processed MOs (municipality, region, site, sector letter, PLMN 330/110, relation and TermPoint targets). Same files as the MoB Claro "Process MOs".</p>
+                    <p class="text-muted small ms-4 mb-2">Executar: ENM Dump = ENM dump → TXT per MO → processed MOs (municipality, region, site, sector letter, PLMN 330/110, relation and TermPoint targets). Same files as the MoB Claro "Process MOs".</p>
                     <label class="form-label fw-bold small" for="claro-processed-dir">Processed MOs folder</label>
                     <div class="input-group input-group-sm mb-1">
                       <input type="text" class="form-control" id="claro-processed-dir" value="C:/Claro_Reports/MOs">
@@ -489,7 +490,7 @@
                       <input class="form-check-input" type="checkbox" id="chk-resume-from-txt">
                       <label class="form-check-label small" for="chk-resume-from-txt">Usar TXT existentes e pular dump/parser</label>
                     </div>
-                    <p class="text-muted small ms-4 mb-2">Apos uma falha, Run All retoma do ultimo passo concluido. Use TXT existentes para continuar um processo anterior sem checkpoint; use nova execucao para baixar tudo novamente.</p>
+                    <p class="text-muted small ms-4 mb-2">Apos uma falha, Executar: ENM Dump retoma do ultimo passo concluido. Use TXT existentes para continuar um processo anterior sem checkpoint; use nova execucao para baixar tudo novamente.</p>
                     <div id="weekly-options-group">
                       <p class="small mb-2"><i class="bi bi-check-circle"></i> Scripts da rotina semanal integrados ao Downloader.</p>
                       <p class="text-muted small mb-2">As referências vêm da pasta selecionada em <strong>Referências 4G / 5G e lista de sites</strong>. Configure a geração na aba <strong>Cellrefs</strong>.</p>
@@ -598,10 +599,10 @@
                   <p class="small text-muted">Cellref LTE v2 e 5G v3. As pastas abaixo são apenas entradas e saídas dos dados.</p>
                   <label class="form-label small fw-bold" for="cellref-parameter-dir">Relatórios ENM existentes (para executar somente esta aba)</label>
                   <div class="input-group input-group-sm mb-2"><input class="form-control" id="cellref-parameter-dir" value="C:/Camilo"><button class="btn btn-outline-secondary" type="button" id="btn-browse-cellref-parameters" title="Escolher pasta dos parâmetros ENM"><i class="bi bi-folder2-open"></i></button></div>
-                  <p class="text-muted small">EUtranCell_TDD_FDD e relatórios 5G atuais. Os MOs processados vêm de Output Directory da aba ENM Dump. No Run All, são usados os parâmetros do novo dump.</p>
+                  <p class="text-muted small">EUtranCell_TDD_FDD e relatórios 5G atuais. Os MOs processados vêm de Output Directory da aba ENM Dump. Ao executar a aba ENM Dump, são usados os parâmetros do novo dump.</p>
                 </div>
               </div>
-              <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="chk-cellref-run-all" checked><label class="form-check-label small fw-bold" for="chk-cellref-run-all">Incluir geração dos cellrefs Vivo no Run All</label></div>
+              <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="chk-cellref-run-all" checked><label class="form-check-label small fw-bold" for="chk-cellref-run-all">Incluir geração dos cellrefs Vivo ao executar a aba ENM Dump</label></div>
               <p class="text-muted small ms-4">Dump e relatórios → novos cellrefs LTE/5G → reaplicação dos passos 4 e 5. Os resultados são publicados após sucesso de todo o processamento.</p>
               <p class="text-muted small ms-4">Os cellrefs gerados refletem o escopo dos parâmetros ENM. Para a atualização semanal completa, use o escopo completo da sua rotina.</p>
               <p class="text-muted small ms-4">Para usar na Claro com referências já prontas, desmarque a geração Vivo e a transferência para a pasta Vivo.</p>

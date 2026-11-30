@@ -1,38 +1,17 @@
 /* Audit notebook selection and streaming execution. */
 (() => {
   'use strict';
-  const storageKey = 'downloader_audit_selection';
-  // Audits the page has already shown. One missing from this list is new and starts
-  // checked when ready; without it, a saved selection hid every audit added later.
-  const knownKey = 'downloader_audit_known';
-  // Audits that existed when the selection started being saved (2026-11-09): a selection
-  // saved before knownKey existed already decided about these, and only about these.
-  const firstAudits = ['missing-termpoint-enb', 'capacity-state', 'cell-subscription-capacity',
-    'termpoint-gnb-distance', 'new-sites', 'nrpci-neighbor', 'pscell-endc', 'pscell-change-v10',
-    'scell-candidate', 'missing-eutranfreq-cosite', 'missing-neighbor-city', 'nearest-nrpci',
-    'nrpci-planning', 'nrpci-neighbor-script'];
+  // Every ready audit starts checked when the page opens. The selection is not saved:
+  // a saved one left audits added later unchecked, and they silently did not run.
+  try { opStorage.removeItem('downloader_audit_selection'); } catch (_) {}
   let entries = [];
   let controller = null;
   let loaded = false;
   const el = id => document.getElementById(id);
   const selected = () => Array.from(document.querySelectorAll('.audit-checkbox:checked'), cb => cb.value);
-  function savedSelection() {
-    try {
-      const value = JSON.parse(opStorage.getItem(storageKey));
-      return Array.isArray(value) ? value : null;
-    } catch (_) { return null; }
-  }
-  function knownAudits(previous) {
-    try {
-      const value = JSON.parse(opStorage.getItem(knownKey));
-      if (Array.isArray(value)) return new Set(value);
-    } catch (_) {}
-    return new Set(previous === null ? [] : firstAudits);
-  }
   function syncSelection() {
     el('btn-run-audits').disabled = Boolean(controller) || selected().length === 0;
     el('btn-run-audits').innerHTML = `<i class="bi bi-play-fill"></i> Executar selecionados (${selected().length})`;
-    try { opStorage.setItem(storageKey, JSON.stringify(selected())); } catch (_) {}
   }
   function badge(id, label, style) {
     const node = el(`audit-state-${id}`);
@@ -44,7 +23,6 @@
   function render(previous) {
     const container = el('audits-list');
     container.replaceChildren();
-    const known = knownAudits(previous);
     for (const item of entries) {
       const row = document.createElement('div');
       row.className = 'border rounded p-3 mb-2';
@@ -55,8 +33,7 @@
       checkbox.className = 'form-check-input audit-checkbox m-0';
       checkbox.id = `audit-select-${item.id}`;
       checkbox.value = item.id;
-      checkbox.checked = !item.operator_blocked
-        && (previous === null || !known.has(item.id) ? item.ready : previous.includes(item.id));
+      checkbox.checked = !item.operator_blocked && (previous === null ? item.ready : previous.includes(item.id));
       checkbox.disabled = Boolean(item.operator_blocked);
       checkbox.addEventListener('change', syncSelection);
       const label = document.createElement('label');
@@ -101,7 +78,6 @@
       if (item.operator_blocked) badge(item.id, 'Not available for Claro', 'secondary');
       else badge(item.id, item.ready ? 'Disponível' : 'Entrada pendente', item.ready ? 'success' : 'warning');
     }
-    try { opStorage.setItem(knownKey, JSON.stringify(entries.map(item => item.id))); } catch (_) {}
     syncSelection();
   }
   async function refresh() {
@@ -109,7 +85,8 @@
     el('btn-run-audits').disabled = true;
     el('btn-audits-refresh').disabled = true;
     el('audits-summary').textContent = 'Verificando audits e entradas…';
-    const previous = loaded ? selected() : savedSelection();
+    // "Verificar entradas" keeps what was checked by hand during this visit.
+    const previous = loaded ? selected() : null;
     try {
       const response = await fetch(`${WORKFLOW_API_BASE}/api/audits`);
       if (!response.ok) throw new Error(`Não foi possível verificar os audits (HTTP ${response.status}).`);

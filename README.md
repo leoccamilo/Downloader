@@ -24,7 +24,7 @@ ENM dump + XML parsing + enrichment tool with a local web UI.
 ## Default Folders
 - Site list base dir (default): `C:/Downloader/cellref`
 - Parser pipeline:
-  - Input: ZIP/XML files picked in the XML Parser card (Run All uses the dump output folder)
+  - Input: ZIP/XML files picked in the XML Parser card (**Executar: ENM Dump** uses the dump output folder)
   - Raw TXT: `C:/Dumps/todos_enms`
   - Processed MOs: `C:/Dumps/LTE_Total`
   - Reports: `C:/Camilo`
@@ -46,7 +46,7 @@ Claro Puerto Rico (fase 1):
 - Escopo: rede inteira (`-n *`), por região ou por município — o nome do nó
   começa com o código do município (`CAR1028_2` → `CAR*`). Cadastro em
   `bundled_scripts/claro/claro_pr_geography.json` (cópia do Portal RAN PR).
-- Run All = dump + XML/ZIP → TXT + **Process MOs** (regras da Claro, fase 3):
+- **Executar: ENM Dump** = dump + XML/ZIP → TXT + **Process MOs** (regras da Claro, fase 3):
   grava em `C:/Claro_Reports/MOs` os mesmos arquivos do "Process MOs" do
   MoB_Claro (município, região, site, setor por letra, PLMN 330/110, alvo das
   relações e TermPoints). A pasta tem de ser diferente da dos TXT. Cellref pelo
@@ -55,17 +55,27 @@ Claro Puerto Rico (fase 1):
 - A Claro nunca usa as pastas da Vivo, e a Vivo nunca usa as da Claro
   (`operator_profiles.py`).
 
+## Botão Executar (barra das abas)
+
+O botão no canto direito da barra das abas executa **só o que está selecionado na
+aba aberta**, e o texto dele mostra qual: **Executar: ENM Dump**, **Executar:
+Cellrefs** ou **Executar: Audits** (no File Viewer ele some). Antes de começar,
+uma confirmação diz o que vai rodar; na aba ENM Dump ela avisa que tudo o que está
+na pasta de saída do dump é apagado antes do dump novo. Ele substituiu o antigo
+**Run All**, que aparecia em todas as abas mas sempre iniciava o dump (clicado na
+aba Cellrefs, apagava os dumps para recomeçar).
+
 ## Rotina de segunda-feira
 
-Abra `START_DOWNLOADER.bat`, configure os ENMs e o escopo e clique em **Run All**.
-Se uma execucao falhar, clicar em **Run All** novamente retoma o ultimo passo
+Abra `START_DOWNLOADER.bat`, configure os ENMs e o escopo e, na aba ENM Dump, clique em **Executar: ENM Dump**.
+Se uma execucao falhar, clicar em **Executar: ENM Dump** novamente retoma o ultimo passo
 concluido e reutiliza o dump bem-sucedido. Para iniciar uma coleta nova, marque
 **Ignorar retomada e iniciar nova execucao do zero**.
 Para continuar com TXT gerados por uma versao anterior, marque **Usar TXT
 existentes e pular dump/parser**.
 Na seção XML Parser, deixe marcada **Rotina completa dos notebooks (2 a 6)**.
 Na aba **Cellrefs**, informe as pastas de downloads e deixe marcada **Incluir
-geração dos cellrefs Vivo no Run All** para encadear a geração.
+geração dos cellrefs Vivo ao executar a aba ENM Dump** para encadear a geração.
 O Downloader verifica as dependências e referências antes de iniciar o dump,
 acrescenta à seleção os MOs usados pelos notebooks (inclusive os MOs externos
 necessários aos TermPoints) e executa:
@@ -175,8 +185,12 @@ o stream, mas não desfaz arquivos que o notebook já gravou.
 São usados os caminhos originais em `C:/Camilo`, `C:/Dumps/LTE_Total`,
 `C:/Dumps/todos_enms`, `C:/Vivo Reports` e, nos dois relatórios previstos pelo
 PSCell Change, `C:/Camilao`. Não são criadas pastas `.weekly_runs` ou
-`.cellref_runs` para os audits. O botão **Run All** continua com seu fluxo atual;
-os audits são executados separadamente nesta aba.
+`.cellref_runs` para os audits. Os audits são executados separadamente nesta aba
+(**Executar selecionados** ou **Executar: Audits** no topo); a aba ENM Dump não os roda.
+
+Ao abrir a página, **todo audit com entradas disponíveis já vem marcado**. A seleção
+não fica salva no navegador: antes ficava, e audits cadastrados depois (Termpoint
+LOCKED/DISABLED e IP Address) apareciam desmarcados e não rodavam.
 
 **Sites Novos** compara os históricos existentes e atualiza também
 `C:/Vivo Reports/Historico Ativação/Historico_Ativação.xlsx`. O histórico é
@@ -216,13 +230,13 @@ de Hotel de BTS, co-setor e azimute.
 A geração necessita dos parâmetros ENM, não apenas dos arquivos do portal:
 EUtranCell_TDD_FDD, GNBDUFunction, NRCellDU, NRSectorCarrier e SectorCarrier.
 SectorCarrier vem da pasta dos MOs processados, independentemente da opção
-de transferência Vivo. No Run All, os parâmetros são os recém-gerados.
+de transferência Vivo. Ao executar a aba ENM Dump, os parâmetros são os recém-gerados.
 
 Para atualizar somente os cellrefs, use **Gerar cellrefs e atualizar** na nova
 aba e selecione a pasta dos relatórios ENM existentes. Deixe **Reaplicar os
 passos 4 e 5** marcada para atualizar também os relatórios físicos sem repetir
 o dump ou o parser XML. São usados os MOs da pasta Output Directory e os
-parâmetros brutos retidos pelo Run All. O escopo do inventário deve ser
+parâmetros brutos retidos pela execução da aba ENM Dump. O escopo do inventário deve ser
 compatível com os MOs. Se há TDD no inventário e faltam seus dados brutos,
 a operação para e solicita uma execução completa, evitando perder as células TDD.
 

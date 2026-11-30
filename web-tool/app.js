@@ -1862,7 +1862,7 @@ function bindPathStorage(inputId, storageKey) {
 
 /**
  * Build parser pipeline payload from current form state.
- * Run All passes the dump folder (overrideInputDir); the Parser card sends the picked files.
+ * The ENM Dump tab run passes the dump folder (overrideInputDir); the Parser card sends the picked files.
  */
 function getParserPayload(overrideInputDir) {
   const outputDir = document.getElementById('parser-output-dir').value.trim();
@@ -2071,7 +2071,7 @@ let _runParserAbort = null;
 
 async function runParserPipeline() {
   const payload = getParserPayload();
-  if (payload.cellref) payload.cellref.enabled = false; // Generation is selected separately in Run All / Cellrefs.
+  if (payload.cellref) payload.cellref.enabled = false; // Generation is selected separately (ENM Dump tab run / Cellrefs).
   const resultEl = document.getElementById('parser-result');
   const logArea = document.getElementById('parser-log-area');
   const btnCancel = document.getElementById('btn-run-parser-cancel');
@@ -2229,7 +2229,7 @@ function updateStatusBar() {
   }
 }
 
-// ---------- Run All (Dump + Parser) ----------
+// ---------- ENM Dump tab run (Dump + Parser), started by the top "Executar" button ----------
 let _runAllAbort = null;
 
 /** Returns { content: string } - the full streamed output for caller to inspect. */
@@ -2297,14 +2297,14 @@ async function runAll() {
   const statusEl = document.getElementById('run-all-status');
   const btnClose = document.getElementById('btn-run-all-close');
   const btnCancel = document.getElementById('btn-run-all-cancel');
-  const btnRunAll = document.getElementById('btn-run-all');
+  const btnRunAll = document.getElementById('btn-run-tab');
 
   // Validate dump prerequisites
   generateEnmCommand();
   const cmd = document.getElementById('enm-command').value.trim();
   const selected = getSelectedEnms();
   if (!cmd || selected.length === 0 || !getSitesString()) {
-    showEnmResult('warning', 'Configure ENM connection, scope, and generate command before Run All.');
+    showEnmResult('warning', 'Configure ENM connection, scope, and generate command before running the ENM Dump tab.');
     return;
   }
 
@@ -2316,7 +2316,7 @@ async function runAll() {
 
   // Open modal
   const modal = new bootstrap.Modal(document.getElementById('runAllModal'));
-  logEl.value = `[${new Date().toLocaleTimeString()}] Run All started.\n`;
+  logEl.value = `[${new Date().toLocaleTimeString()}] ENM Dump tab started.\n`;
   logEl.value += `ENMs: ${selected.map(e => e.id).join(', ')}\n`;
   logEl.value += `Output: ${outputDir}\n`;
   if (btnClose) btnClose.disabled = true;
@@ -2357,7 +2357,7 @@ async function runAll() {
 
       if (!_dumpPhaseSucceeded(phase1Result.content)) {
         const elapsed = ((Date.now() - startTime) / 1000).toFixed(0);
-        logEl.value += `\n[${new Date().toLocaleTimeString()}] Run All STOPPED: Phase 1 (ENM Dump) failed. Fix the dump error above and try again.\n`;
+        logEl.value += `\n[${new Date().toLocaleTimeString()}] ENM Dump tab STOPPED: Phase 1 (ENM Dump) failed. Fix the dump error above and try again.\n`;
         if (phaseEl) phaseEl.textContent = 'Dump failed';
         if (statusEl) statusEl.textContent = `Dump failed (${elapsed}s). Parser skipped.`;
         return;
@@ -2370,7 +2370,7 @@ async function runAll() {
     }
 
     const elapsed = ((Date.now() - startTime) / 1000).toFixed(0);
-    logEl.value += `\n[${new Date().toLocaleTimeString()}] Run All COMPLETED in ${elapsed}s.\n`;
+    logEl.value += `\n[${new Date().toLocaleTimeString()}] ENM Dump tab COMPLETED in ${elapsed}s.\n`;
     if (phaseEl) phaseEl.textContent = completedWithWarnings ? 'Completed with warnings' : 'Completed';
     if (statusEl) statusEl.textContent = completedWithWarnings ? `Completed in ${elapsed}s. Review warnings in the log.` : `Completed in ${elapsed}s.`;
 
@@ -2389,6 +2389,91 @@ async function runAll() {
       btnCancel.onclick = () => bootstrap.Modal.getOrCreateInstance(document.getElementById('runAllModal')).hide();
     }
   }
+}
+
+// ---------- Top "Executar" button: runs only what is selected on the open tab ----------
+// It used to be "Run All" on every tab, always starting the ENM Dump flow: clicked on
+// Cellrefs, it cleared the dump folder for a new dump. Now each tab runs its own job,
+// after a confirmation that says what will run.
+function enmTabSummary() {
+  const enms = getSelectedEnms().map(e => e.id).join(', ') || '(no ENM checked)';
+  const outputDir = document.getElementById('enm-output-dir').value.trim();
+  const newDump = [`NEW dump on the ENMs: ${enms}`,
+    `EVERYTHING in ${outputDir} is DELETED before the dump starts.`];
+  if (IS_CLARO) {
+    const processMos = document.getElementById('chk-claro-process-mos').checked;
+    return [...newDump, 'Then: XML parser → TXT' + (processMos ? ' + Process MOs (Claro rules).' : '.')];
+  }
+  if (!document.getElementById('chk-weekly-workflow').checked) {
+    return [...newDump, 'Then: XML parser → TXT.'];
+  }
+  const lines = document.getElementById('chk-resume-from-txt').checked
+    ? ['No new dump: uses the TXT files already there.'] : newDump;
+  lines.push(document.getElementById('chk-force-new-run').checked
+    ? 'Then: complete notebook routine (2 to 6), FROM SCRATCH (ignores the resume point).'
+    : 'Then: complete notebook routine (2 to 6), resuming from the last completed step.');
+  if (document.getElementById('chk-cellref-run-all').checked) lines.push('And generates the Vivo cellrefs.');
+  return lines;
+}
+
+const TAB_RUNS = {
+  'tab-enm-dump': {
+    label: 'ENM Dump',
+    summary: enmTabSummary,
+    run: runAll,
+  },
+  'tab-cellref': {
+    label: 'Cellrefs',
+    button: () => IS_CLARO ? 'btn-run-claro-cellref' : 'btn-run-cellref',
+    summary: () => IS_CLARO
+      ? ['Generates the Claro cellref (network TXT + MANDO).',
+         `Output: ${document.getElementById('claro-cellref-dir').value.trim()}`, 'No ENM dump is run.']
+      : ['Generates the Vivo cellrefs LTE / 5G from the portal files.',
+         `LTE: ${document.getElementById('cellref-lte-input-dir').value.trim()}`,
+         `5G: ${document.getElementById('cellref-nr-input-dir').value.trim()}`,
+         `References saved to: ${getSiteListSaveDir()}`,
+         document.getElementById('chk-cellref-refresh-reports').checked ? 'Then re-applies steps 4 and 5.' : '',
+         'No ENM dump is run.'],
+  },
+  'tab-audits': {
+    label: 'Audits',
+    button: () => 'btn-run-audits',
+    summary: () => {
+      const names = Array.from(document.querySelectorAll('.audit-checkbox:checked'),
+        cb => '• ' + (document.querySelector(`label[for="${cb.id}"]`) || {}).textContent);
+      return [`${names.length} selected audit(s), in this order:`, ...names, 'No ENM dump is run.'];
+    },
+  },
+  // File Viewer: nothing to run, the button is hidden.
+};
+
+function activeTabId() {
+  const pane = document.querySelector('#mainTabContent > .tab-pane.active');
+  return pane ? pane.id : '';
+}
+
+function updateRunTabButton() {
+  const entry = TAB_RUNS[activeTabId()];
+  const button = document.getElementById('btn-run-tab');
+  button.classList.toggle('d-none', !entry);
+  if (entry) {
+    document.getElementById('btn-run-tab-label').textContent = `Executar: ${entry.label}`;
+    button.title = `Runs only what is selected on the ${entry.label} tab (asks before starting)`;
+  }
+}
+
+function runActiveTab() {
+  const entry = TAB_RUNS[activeTabId()];
+  if (!entry) return;
+  const target = entry.button ? document.getElementById(entry.button()) : null;
+  if (target && target.disabled) {
+    alert(`Nothing to run on the ${entry.label} tab now: it is already running, or nothing is selected.`);
+    return;
+  }
+  const summary = entry.summary().filter(Boolean).join('\n');
+  if (!confirm(`Run the ${entry.label} tab?\n\n${summary}\n\nOK = run · Cancel = do nothing`)) return;
+  if (target) target.click();
+  else entry.run();
 }
 
 // ---------- Claro: default folders, scope and root ----------
@@ -3163,9 +3248,12 @@ function init() {
     });
   }
 
-  // Run All button
-  const btnRunAll = document.getElementById('btn-run-all');
-  if (btnRunAll) btnRunAll.addEventListener('click', runAll);
+  // Top "Executar" button: label follows the open tab, runs only that tab.
+  document.getElementById('btn-run-tab').addEventListener('click', runActiveTab);
+  document.querySelectorAll('#mainTabs [data-bs-toggle="tab"]').forEach(tab => {
+    tab.addEventListener('shown.bs.tab', updateRunTabButton);
+  });
+  updateRunTabButton();
 
   // Auto-load site list from Base dir on startup (if sites_list.txt exists)
   if (!IS_CLARO) tryAutoLoadSiteListFromBaseDir(true);

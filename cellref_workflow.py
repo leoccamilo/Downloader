@@ -216,7 +216,7 @@ def cache_refresh_inputs(raw, destination):
 
 
 def prepare_refresh_inputs(processed_source, raw, inventory_source):
-    """Reuse the raw MOs retained by Run All; support the earlier TXT parser."""
+    """Reuse the raw MOs retained by the ENM Dump tab run; support the earlier TXT parser."""
     import pandas as pd
     processed_source, raw = Path(processed_source), Path(raw)
     index = processed_source / ".refresh_inputs/current.json"
@@ -237,7 +237,7 @@ def prepare_refresh_inputs(processed_source, raw, inventory_source):
                 frame.to_parquet(raw / (mo + "_refresh_part00000.parquet"), index=False)
     inventory = read_table(inventory_source, sep="\t")
     if "Tipo" in inventory and inventory["Tipo"].eq("TDD").any() and not list(raw.glob("EUtranCellTDD_*_part*.parquet")):
-        raise ValueError("The current inventory contains TDD but its raw parameters are unavailable. Run All once to retain the refresh inputs; no existing files were updated.")
+        raise ValueError("The current inventory contains TDD but its raw parameters are unavailable. Run the ENM Dump tab once (Executar: ENM Dump) to retain the refresh inputs; no existing files were updated.")
 
 
 def refresh_physical_reports(config, raw, processed, enriched, vivo, references, week, warnings):
@@ -309,7 +309,7 @@ def run_cellref_workflow(config):
                     raise ValueError("Parsed EUtranCellFDD is missing eNB / ManagedElement")
                 actual = set(nodes.dropna())
                 if not expected.issubset(actual):
-                    raise ValueError("The selected ENM reports and parsed MO folder describe different scopes. Run All or select matching parameters before refreshing steps 4/5.")
+                    raise ValueError("The selected ENM reports and parsed MO folder describe different scopes. Run the ENM Dump tab or select matching parameters before refreshing steps 4/5.")
         generated = generate_cellrefs(config, run_dir, processed, enriched, week, manifest["warnings"])
         if options.get("refresh_reports", True):
             refresh_physical_reports(config, raw, processed, enriched, vivo, generated, week, manifest["warnings"])

@@ -1,5 +1,24 @@
 ﻿# Alterações Realizadas
 
+## 2026-11-30 — Botão Executar por aba; audits todos marcados
+
+- O botão **Run All** da barra das abas aparecia em todas as abas, mas sempre
+  iniciava o fluxo da aba ENM Dump. Clicado na aba Cellrefs, começou um dump novo,
+  e o dump apaga tudo o que está na pasta de saída antes de começar. Ele foi trocado por
+  **Executar: <aba>**: o texto segue a aba aberta, e o botão aciona só o botão de
+  execução dessa aba (ENM Dump: dump + rotina; Cellrefs: geração Vivo ou Claro;
+  Audits: os audits marcados). No File Viewer ele some.
+- Antes de rodar, uma confirmação lista o que vai ser feito. Na aba ENM Dump ela
+  informa os ENMs, a pasta que será apagada e se a rotina retoma ou começa do zero.
+  Cancelar não envia nada ao servidor.
+- Audits: todo audit com entradas disponíveis vem marcado ao abrir a página. A
+  seleção deixou de ser salva no navegador: a lista salva antes de 18/11 deixava os
+  audits novos (Termpoint LOCKED/DISABLED e IP Address) desmarcados, e eles não rodavam.
+- Validação: testes `tests/test_web_run_tab.py` e uma página de teste em navegador real
+  (servidor de teste que recusa qualquer execução): o texto do botão em cada aba, os
+  16 audits marcados, Cancelar sem nenhuma chamada nas três abas, e o OK na aba Audits
+  chamando só `run-audits` (na aba Cellrefs, só `run-cellref`).
+
 ## 2026-11-19 — Vivo: pasta raiz para a equipe (ou as pastas clássicas)
 
 - Card **Vivo folders** na aba ENM Dump, no mesmo formato do card da Claro. Há dois modos:
