@@ -182,6 +182,47 @@ class MissingGUtranFreqRelationTests(unittest.TestCase):
         self.assertTrue(self.run_audit('vivo').empty)
 
 
+class CarrierAggregationTests(unittest.TestCase):
+    def test_w27_parameters_and_four_tx_condition_apply_per_enb_on_both_operators(self):
+        from bundled_scripts.audits.Audit_CarrierAggregation import VIVO_W27
+
+        for operator, nodes, uf in (
+            ('vivo', ('MABC1_AM', 'MABC2_AM', 'MABC3_AM'), 'AM'),
+            ('claro', ('BAY1004_1', 'BAY1004_2', 'BAY1004_3'), 'BAY'),
+        ):
+            with self.subTest(operator=operator), tempfile.TemporaryDirectory() as directory:
+                paths = (audits.VivoPaths(op.vivo_folders(directory)) if operator == 'vivo'
+                         else audits.ClaroPaths(directory))
+                raw = paths.folder('raw')
+                raw.mkdir(parents=True)
+                baseline = {name: values[0] for name, values in VIVO_W27.items()}
+                baseline.update(dynamicSCellSelectionMethod='1 (PRIORITIZED)', sCellSelectionMode='2.0',
+                                fourLayerMimoPreferred='0 (FALSE)', caRateAdjustCoeff='5.0')
+                parameters = [dict(baseline, eNB='', ManagedElement=nodes[0]),
+                              dict(baseline, eNB=nodes[1], pdcchEnhancedLaForVoLTE='True'),
+                              dict(baseline, eNB=nodes[2], caPreemptionThreshold='999')]
+                pd.DataFrame(parameters).to_csv(raw / 'CarrierAggregationFunction.txt', sep='\t', index=False)
+                pd.DataFrame([(nodes[0], 2), (nodes[0], 4), (nodes[1], 8)],
+                             columns=['ManagedElement', 'noOfTxAntennas']).to_csv(
+                                 raw / 'SectorCarrier.txt', sep='\t', index=False)
+                item = audits.selected_audits(['carrier-aggregation'], operator)[0]
+                self.assertEqual(audits.check_audit(item, 27, paths=paths), [])
+                log = StringIO()
+                with redirect_stdout(log):
+                    output = audits.execute_audit(item, 27, paths=paths)[0]
+                self.assertEqual(Path(output).name, 'Consistency Carrier Aggregation.xlsx')
+                self.assertEqual(audits.resolved_files(item, 'outputs', 28, paths), [Path(output)])
+                self.assertIn('Nós sem SectorCarrier no dump: 1', log.getvalue())
+                with pd.ExcelFile(output) as workbook:
+                    self.assertEqual(workbook.sheet_names, ['Consistency MO CA'])
+                    result = workbook.parse()
+                self.assertEqual(result.eNB.tolist(), list(nodes[:2]))
+                self.assertEqual(result.UF.tolist(), [uf, uf])
+                self.assertEqual(result.fourLayerMimoPreferred_C.tolist(), [1, 0])
+                self.assertEqual(result.pdcchEnhancedLaForVoLTE_C.tolist(), [0, 1])
+                self.assertEqual(result.filter(regex='_C$').sum(axis=1).tolist(), [1, 1])
+
+
 class AuditWorkflowTests(unittest.TestCase):
     def test_scell_candidate_requires_only_its_active_report(self):
         item = next(item for item in audits.AUDITS if item['id'] == 'scell-candidate')

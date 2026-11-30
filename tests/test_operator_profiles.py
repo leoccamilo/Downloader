@@ -140,7 +140,8 @@ class ServerGuardTests(unittest.TestCase):
             op.HEADER_OPERATOR: "claro", op.HEADER_CLARO_ROOT: claro_root,
         }).get_json()
         available = [item for item in claro["audits"] if not item.get("operator_blocked")]
-        self.assertEqual([item["id"] for item in available], ["load-balancing", "missing-gutranfreq"])
+        self.assertEqual([item["id"] for item in available],
+                         ["load-balancing", "missing-gutranfreq", "carrier-aggregation"])
         self.assertTrue(all(op.is_under(path, claro_root)
                             for item in available for path in item["inputs"] + item["outputs"]))
         self.assertTrue(all(not item["ready"] for item in claro["audits"] if item.get("operator_blocked")))

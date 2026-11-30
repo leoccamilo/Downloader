@@ -127,6 +127,12 @@
       "reference_sources": {
         "mob_missing_gutranfreq.py": "368f98ac3e7f4fb412e8bcd20e980a351bb3c03ad35ec03c20fa056a6590f38c"
       }
+    },
+    {
+      "file": "audits/Audit_CarrierAggregation.py",
+      "sha256": "ff272bc86461c1e56402841ed38bc66f4ab446858cc47e5a9506e500437b718e",
+      "original_sha256": "e1dda30fdcd8defe03597e650b462ec3b58350fdf757026b9de76f97310fa8ac",
+      "adaptation": "Consistency MO CA worksheet from the Vivo W27 Power Query SQL, with the same parameter checks for Claro PR."
     }
   ]
 }

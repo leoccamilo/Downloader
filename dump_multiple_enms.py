@@ -13,9 +13,14 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+
+DOWNLOAD_CHUNK_BYTES = 256 * 1024
+DOWNLOAD_PROGRESS_INTERVAL = 0.5
 
 # Available MOs (aligned with script 3). Conversion only processes those present in the dump.
 AVAILABLE_MOS = [
@@ -197,7 +202,66 @@ def adjust_command_job_name(command: str, job_name: str) -> str:
     return f"{command} -jn {job_name}"
 
 
-def process_enm(enm: dict, command_template: str, output_dir: str, mos_file_path: str) -> str:
+def download_file(enm_file, output_dir, progress):
+    """Keep the partial file outside the parser's top-level input files."""
+    with tempfile.TemporaryDirectory(prefix=".enm_download_", dir=output_dir) as directory:
+        handler = getattr(enm_file, "_execution_handler", None)
+        request_download = getattr(handler, "_command_download", None)
+        file_path_and_name = getattr(handler, "_file_path_and_name", None)
+        file_id = getattr(enm_file, "_file_id", None)
+        if not callable(request_download) or not callable(file_path_and_name) or file_id is None:
+            # Only fall back when the installed ENM client does not expose the streaming API.
+            enm_file.download(directory)
+            files = [file for file in Path(directory).iterdir() if file.is_file()]
+            if len(files) != 1:
+                raise RuntimeError("The ENM client did not save an export file.")
+            file = files[0]
+            received = file.stat().st_size
+            os.replace(file, Path(output_dir) / file.name)
+            progress("complete", file.name, received)
+            return file.name
+
+        response = request_download(getattr(enm_file, "_application_id", None), file_id)
+        try:
+            remote_name = file_path_and_name(response, file_id, directory)
+            name = Path(str(remote_name).replace("\\", "/")).name
+            if name.strip(" .") == "" or ":" in name:
+                raise ValueError("Invalid filename returned by the ENM.")
+            encoding = response.headers.get("Content-Encoding", "").strip().lower()
+            chunked = "chunked" in response.headers.get("Transfer-Encoding", "").lower()
+            length = response.headers.get("Content-Length", "") if encoding in ("", "identity") and not chunked else ""
+            try:
+                total = int(length)
+            except (TypeError, ValueError):
+                total = None
+            if total is not None and total < 0:
+                total = None
+
+            partial = Path(directory) / "export.part"
+            received = 0
+            started = last_report = time.monotonic()
+            progress("downloading", name, received, total)
+            with partial.open("wb") as output:
+                for block in response.iter_content(DOWNLOAD_CHUNK_BYTES):
+                    if not block:
+                        continue
+                    if isinstance(block, str):
+                        block = block.encode()
+                    received += output.write(block)
+                    now = time.monotonic()
+                    if now - last_report >= DOWNLOAD_PROGRESS_INTERVAL:
+                        last_report = now
+                        progress("downloading", name, received, total, now - started)
+            if total is not None and received != total:
+                raise OSError(f"Incomplete export {name}: received {received} of {total} bytes.")
+            os.replace(partial, Path(output_dir) / name)
+            progress("complete", name, received, total, time.monotonic() - started)
+            return name
+        finally:
+            response.close()
+
+
+def process_enm(enm: dict, command_template: str, output_dir: str, mos_file_path: str, stream_progress=False) -> str:
     """
     Process one ENM: adjust command with ENM job name, run export and download.
     enm: { "id", "name_short", "url", "username", "password" }
@@ -211,6 +275,13 @@ def process_enm(enm: dict, command_template: str, output_dir: str, mos_file_path
 
     if not url or not username:
         return f"ERROR {name_short}: URL and username required"
+
+    def progress(stage, filename=None, received=0, total=None, elapsed=0):
+        if stream_progress:
+            event = dict(enm=enm.get("id") or name_short, label=name_short, stage=stage,
+                         file=filename, received=received, total=total, elapsed=elapsed)
+            sys.stdout.write("ENM_DOWNLOAD=" + json.dumps(event) + "\n")
+            sys.stdout.flush()
 
     try:
         print(f"\n{'='*60}")
@@ -282,9 +353,11 @@ def process_enm(enm: dict, command_template: str, output_dir: str, mos_file_path
             os.makedirs(output_dir, exist_ok=True)
             download_cmd = f"cmedit export --download --job {job_id}"
             print(f"[{name_short}] Running command: {download_cmd}")
+            progress("waiting")
             download_resp = terminal.execute(download_cmd)
 
             if not download_resp.has_files():
+                progress("empty")
                 print(f"[{name_short}] No files to download.")
                 return f"OK {name_short}: No files"
 
@@ -292,10 +365,12 @@ def process_enm(enm: dict, command_template: str, output_dir: str, mos_file_path
             download_errors = 0
             for enm_file in download_resp.files():
                 try:
-                    enm_file.download(output_dir)
+                    progress("waiting")
+                    name = download_file(enm_file, output_dir, progress)
                     downloaded += 1
-                    print(f"[{name_short}] Downloaded file #{downloaded}.")
+                    print(f"[{name_short}] Downloaded file #{downloaded}: {name}")
                 except Exception as e:
+                    progress("failed")
                     download_errors += 1
                     print(f"[{name_short}] Download error: {e}")
             if download_errors or downloaded == 0:
@@ -308,6 +383,7 @@ def process_enm(enm: dict, command_template: str, output_dir: str, mos_file_path
             print(f"[{name_short}] Session closed.")
 
     except Exception as e:
+        progress("failed")
         print(f"[{name_short}] Error: {e}")
         return f"ERROR {name_short}: {str(e)}"
 
@@ -369,7 +445,8 @@ def main():
     max_workers = min(4, len(enms))
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {
-            executor.submit(process_enm, enm, command_template, output_dir, mos_file_path): enm
+            executor.submit(process_enm, enm, command_template, output_dir, mos_file_path,
+                            config.get("download_progress", False)): enm
             for enm in enms
         }
         for future in as_completed(futures):

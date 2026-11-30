@@ -93,8 +93,10 @@
           <div class="modal-body p-0">
             <textarea class="form-control font-monospace small run-all-log" id="run-all-log" rows="22" readonly></textarea>
           </div>
+          <div class="enm-downloads" id="run-all-downloads" hidden></div>
           <div class="modal-footer py-1 bg-light">
             <span class="small text-muted me-auto" id="run-all-status">Waiting...</span>
+            <span class="enm-elapsed small" id="run-all-elapsed"></span>
             <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-run-all-cancel" disabled>
               <i class="bi bi-stop-fill"></i> Cancel
             </button>
@@ -379,10 +381,12 @@
               <div class="card card-compact mb-3" id="enm-log-card" style="display:none;">
                 <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
                   <span><i class="bi bi-journal-text"></i> Execution Log</span>
+                  <span class="enm-elapsed small ms-auto me-2" id="enm-dump-elapsed"></span>
                   <span class="badge bg-info" id="enm-log-step">--</span>
                 </div>
                 <div class="card-body p-0">
                   <textarea class="form-control log-area" id="enm-log-area" rows="10" readonly></textarea>
+                  <div class="enm-downloads" id="enm-dump-downloads" hidden></div>
                 </div>
               </div>
               <div id="enm-result" class="alert mt-2" style="display:none;"></div>

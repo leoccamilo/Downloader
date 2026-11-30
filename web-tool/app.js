@@ -2170,7 +2170,10 @@ async function executeDump() {
   appendLog(`[${new Date().toLocaleTimeString()}] Execute Dump: ${selected.length} ENM(s) selected.`);
   appendLog(`[${new Date().toLocaleTimeString()}] Output folder: ${config.output_dir}`);
 
-  const apiUrl = 'http://127.0.0.1:8765/api/run-dump';
+  const apiUrl = WORKFLOW_API_BASE + '/api/run-dump';
+  const button = document.getElementById('btn-execute-dump');
+  button.disabled = true;
+  const progress = createDumpProgress('enm-dump');
   appendLog('Calling server...');
   showEnmResult('info', 'Running dump - watch the Logs panel below.');
 
@@ -2186,26 +2189,27 @@ async function executeDump() {
       showEnmResult('danger', 'Server error: ' + response.status);
       return;
     }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        if (line.trim()) appendLog(line);
+    const logLines = [];
+    await readLogLines(response, line => {
+      if (progress.handleLine(line)) return;
+      if (line.trim()) {
+        logLines.push(line);
+        appendLog(line);
       }
+    });
+    if (_dumpPhaseSucceeded(logLines.join('\n'))) {
+      appendLog(`[${new Date().toLocaleTimeString()}] Done.`);
+      showEnmResult('success', 'Dump finished. Check the Logs panel.');
+    } else {
+      showEnmResult('danger', 'Dump failed. Check the Logs panel.');
     }
-    if (buffer.trim()) appendLog(buffer);
-    appendLog(`[${new Date().toLocaleTimeString()}] Done.`);
-    showEnmResult('success', 'Dump finished. Check the Logs panel.');
   } catch (err) {
     appendLog('Error: ' + (err.message || String(err)));
     appendLog('Run START_DOWNLOADER.bat to open the tool with the server, then try Execute Dump again.');
     showEnmResult('danger', 'Could not run dump. Open the tool with START_DOWNLOADER.bat and try again.');
+  } finally {
+    progress.finish();
+    button.disabled = false;
   }
 }
 
@@ -2232,8 +2236,129 @@ function updateStatusBar() {
 // ---------- ENM Dump tab run (Dump + Parser), started by the top "Executar" button ----------
 let _runAllAbort = null;
 
+function formatDumpDuration(seconds) {
+  const whole = Math.max(0, Math.floor(seconds));
+  return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60]
+    .map(unit => String(unit).padStart(2, '0')).join(':');
+}
+
+function formatDumpBytes(bytes) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) {
+    bytes /= 1024;
+    unit += 1;
+  }
+  return bytes.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' ' + units[unit];
+}
+
+function createDumpProgress(prefix) {
+  const clock = document.getElementById(prefix + '-elapsed');
+  const downloads = document.getElementById(prefix + '-downloads');
+  const rows = new Map();
+  const started = performance.now();
+  const elapsed = () => formatDumpDuration((performance.now() - started) / 1000);
+  const tick = () => { clock.textContent = 'Tempo decorrido ' + elapsed(); };
+  downloads.replaceChildren();
+  downloads.hidden = true;
+  tick();
+  const timer = setInterval(tick, 1000);
+
+  function render(row, event) {
+    const { label, file, stage } = event;
+    const received = Number.isFinite(event.received) ? Math.max(0, event.received) : 0;
+    const total = Number.isFinite(event.total) ? Math.max(0, event.total) : 0;
+    row.name.textContent = file ? label + ' · ' + file : label;
+    row.bar.setAttribute('aria-label', row.name.textContent);
+    row.bar.hidden = stage !== 'downloading' && stage !== 'complete';
+    if (stage === 'complete') {
+      row.detail.textContent = formatDumpBytes(received) + ' baixados · 100%';
+      row.bar.value = 100;
+    } else if (stage === 'downloading' && total > 0) {
+      const remaining = Math.max(0, total - received);
+      const percent = Math.min(100, Math.floor(100 * received / total));
+      row.bar.value = percent;
+      let detail = `${percent}% · ${formatDumpBytes(received)} de ${formatDumpBytes(total)} · faltam ${formatDumpBytes(remaining)}`;
+      if (remaining > 0 && received > 0 && event.elapsed >= 1) {
+        const seconds = Math.ceil(remaining * event.elapsed / received);
+        detail += ' · cerca de ' + formatDumpDuration(seconds);
+      }
+      row.detail.textContent = detail;
+    } else if (stage === 'downloading') {
+      row.bar.removeAttribute('value');
+      row.detail.textContent = formatDumpBytes(received) + ' recebidos · tamanho total indisponível';
+    } else {
+      row.detail.textContent = {
+        waiting: 'Aguardando arquivo do ENM…',
+        empty: 'Nenhum arquivo retornado.',
+        failed: 'Falha no download. Consulte o log.',
+        interrupted: 'Download interrompido.',
+      }[stage];
+    }
+    row.event = event;
+  }
+
+  function handleLine(line) {
+    const marker = 'ENM_DOWNLOAD=';
+    if (!line.startsWith(marker)) return false;
+    let event;
+    try {
+      event = JSON.parse(line.slice(marker.length));
+    } catch {
+      return false;
+    }
+    if (!event || typeof event.enm !== 'string' || typeof event.label !== 'string') return false;
+    let row = rows.get(event.enm);
+    if (!row) {
+      const container = document.createElement('div');
+      const name = document.createElement('div');
+      const detail = document.createElement('div');
+      const bar = document.createElement('progress');
+      name.className = 'enm-download-name';
+      detail.className = 'enm-download-detail';
+      bar.max = 100;
+      container.append(name, detail, bar);
+      downloads.append(container);
+      downloads.hidden = false;
+      row = { name, detail, bar };
+      rows.set(event.enm, row);
+    }
+    if (event.stage === 'failed' && row.event) event.file = row.event.file;
+    render(row, event);
+    return true;
+  }
+
+  function finish() {
+    clearInterval(timer);
+    tick();
+    for (const row of rows.values()) {
+      if (['waiting', 'downloading'].includes(row.event.stage)) {
+        render(row, { ...row.event, stage: 'interrupted' });
+      }
+    }
+  }
+
+  return { handleLine, finish, elapsed };
+}
+
+async function readLogLines(response, onLine) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop();
+    for (const line of lines) onLine(line);
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) onLine(buffer);
+}
+
 /** Returns { content: string } - the full streamed output for caller to inspect. */
-async function _streamToLog(logEl, phaseEl, url, body, phaseName) {
+async function _streamToLog(logEl, phaseEl, url, body, phaseName, progress) {
   if (phaseEl) phaseEl.textContent = phaseName;
   logEl.value += `\n${'='.repeat(50)}\n  ${phaseName}\n${'='.repeat(50)}\n`;
   logEl.scrollTop = logEl.scrollHeight;
@@ -2253,29 +2378,14 @@ async function _streamToLog(logEl, phaseEl, url, body, phaseName) {
     throw new Error('Server error ' + response.status);
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let fullContent = '';
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    const chunk = decoder.decode(value, { stream: true });
-    buffer += chunk;
-    fullContent += chunk;
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() || '';
-    for (const line of lines) {
-      logEl.value += line + '\n';
-      logEl.scrollTop = logEl.scrollHeight;
-    }
-  }
-  if (buffer.trim()) {
-    logEl.value += buffer + '\n';
-    fullContent += buffer + '\n';
-  }
-  logEl.scrollTop = logEl.scrollHeight;
-  return { content: fullContent };
+  const logLines = [];
+  await readLogLines(response, line => {
+    if (progress.handleLine(line)) return;
+    logLines.push(line);
+    logEl.value += line + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+  });
+  return { content: logLines.join('\n') };
 }
 
 /** Returns true if Phase 1 (ENM Dump) succeeded (at least one ENM produced files). */
@@ -2283,7 +2393,7 @@ function _dumpPhaseSucceeded(content) {
   if (!content) return false;
   if (/Process exited with code [1-9]\d*/.test(content)) return false;
   if (/^ERROR\s+/m.test(content)) return false;
-  return /OK\s+\w+:\s*Success/i.test(content);
+  return /^OK[ \t]+[^:\r\n]+:[ \t]*Success/im.test(content);
 }
 
 function _pipelineSucceeded(content) {
@@ -2325,7 +2435,7 @@ async function runAll() {
   if (statusEl) statusEl.textContent = 'Running...';
   modal.show();
 
-  const startTime = Date.now();
+  const progress = createDumpProgress('run-all');
 
   // Cancel handler
   if (btnCancel) {
@@ -2335,7 +2445,6 @@ async function runAll() {
       if (statusEl) statusEl.textContent = 'Cancelled.';
       if (btnClose) btnClose.disabled = false;
       if (btnCancel) { btnCancel.disabled = true; }
-      if (btnRunAll) btnRunAll.disabled = false;
     };
   }
 
@@ -2347,32 +2456,30 @@ async function runAll() {
       // A single server job owns preflight, extraction and notebook processing.
       parserPayload.dump_config = config;
       const result = await _streamToLog(logEl, phaseEl, WORKFLOW_API_BASE + '/api/run-weekly-workflow',
-        parserPayload, 'ENM Dump + notebooks 2 a 6');
+        parserPayload, 'ENM Dump + notebooks 2 a 6', progress);
       if (!_pipelineSucceeded(result.content)) throw new Error('A rotina falhou. Consulte a etapa e a célula indicadas no log.');
       completedWithWarnings = /^WARNING:/m.test(result.content);
       if (parserPayload.cellref.enabled) await refreshSharedReferences();
     } else {
       // Phase 1: Dump
-      const phase1Result = await _streamToLog(logEl, phaseEl, WORKFLOW_API_BASE + '/api/run-dump', config, 'Phase 1: ENM Dump');
+      const phase1Result = await _streamToLog(logEl, phaseEl, WORKFLOW_API_BASE + '/api/run-dump', config, 'Phase 1: ENM Dump', progress);
 
       if (!_dumpPhaseSucceeded(phase1Result.content)) {
-        const elapsed = ((Date.now() - startTime) / 1000).toFixed(0);
         logEl.value += `\n[${new Date().toLocaleTimeString()}] ENM Dump tab STOPPED: Phase 1 (ENM Dump) failed. Fix the dump error above and try again.\n`;
         if (phaseEl) phaseEl.textContent = 'Dump failed';
-        if (statusEl) statusEl.textContent = `Dump failed (${elapsed}s). Parser skipped.`;
+        if (statusEl) statusEl.textContent = 'Dump failed. Parser skipped.';
         return;
       }
 
       // Phase 2: Parser Pipeline (only runs if Phase 1 succeeded)
       const phase2Result = await _streamToLog(logEl, phaseEl, WORKFLOW_API_BASE + '/api/run-parser-pipeline',
-        parserPayload, 'Phase 2: XML Parser + TXT');
+        parserPayload, 'Phase 2: XML Parser + TXT', progress);
       if (!_pipelineSucceeded(phase2Result.content)) throw new Error('Parser processing failed. Check the log above.');
     }
 
-    const elapsed = ((Date.now() - startTime) / 1000).toFixed(0);
-    logEl.value += `\n[${new Date().toLocaleTimeString()}] ENM Dump tab COMPLETED in ${elapsed}s.\n`;
+    logEl.value += `\n[${new Date().toLocaleTimeString()}] ENM Dump tab COMPLETED in ${progress.elapsed()}.\n`;
     if (phaseEl) phaseEl.textContent = completedWithWarnings ? 'Completed with warnings' : 'Completed';
-    if (statusEl) statusEl.textContent = completedWithWarnings ? `Completed in ${elapsed}s. Review warnings in the log.` : `Completed in ${elapsed}s.`;
+    if (statusEl) statusEl.textContent = completedWithWarnings ? 'Completed. Review warnings in the log.' : 'Completed.';
 
   } catch (err) {
     if (err.name === 'AbortError') return;
@@ -2380,6 +2487,7 @@ async function runAll() {
     if (phaseEl) phaseEl.textContent = 'Error';
     if (statusEl) statusEl.textContent = 'Failed. Check log above.';
   } finally {
+    progress.finish();
     _runAllAbort = null;
     if (btnClose) btnClose.disabled = false;
     if (btnRunAll) btnRunAll.disabled = false;

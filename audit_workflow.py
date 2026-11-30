@@ -191,6 +191,17 @@ AUDITS.extend([
                          ('processed', 'EUtranCell_TDD_FDD.csv')],
                  outputs=[('reports', '5G/5G Mobilidade/Missing_GUtranFreqRelation.xlsx')]),
          }),
+    dict(id='carrier-aggregation', title='Carrier Aggregation LTE',
+         path=str(AUDIT_SCRIPTS / 'Audit_CarrierAggregation.py'),
+         note='Consistency MO CA por eNB com o baseline Vivo W27. Selecione CarrierAggregationFunction e SectorCarrier no dump.',
+         operator_files={
+             operator_profiles.VIVO: dict(
+                 inputs=[('raw', 'CarrierAggregationFunction.txt'), ('raw', 'SectorCarrier.txt')],
+                 outputs=[('reports', 'LTE/LTE Parametros/Consistency Carrier Aggregation.xlsx')]),
+             operator_profiles.CLARO: dict(
+                 inputs=[('raw', 'CarrierAggregationFunction.txt'), ('raw', 'SectorCarrier.txt')],
+                 outputs=[('reports', 'LTE/LTE Parametros/Consistency Carrier Aggregation.xlsx')]),
+         }),
 ])
 
 

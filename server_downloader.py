@@ -532,7 +532,7 @@ def stream_run_dump(config):
         fd, path = tempfile.mkstemp(suffix=".json", prefix="downloader_config_")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(config, f, ensure_ascii=False, indent=2)
+                json.dump(dict(config, download_progress=True), f, ensure_ascii=False, indent=2)
             if not os.path.isfile(DUMP_SCRIPT):
                 yield f"Error: dump_multiple_enms.py not found.\n  SCRIPT_DIR: {SCRIPT_DIR}\n  DUMP_SCRIPT: {DUMP_SCRIPT}\n"
                 return
@@ -856,7 +856,7 @@ def stream_weekly_workflow(data):
                 fd, dump_path = tempfile.mkstemp(suffix=".json", prefix="weekly_dump_")
                 try:
                     with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                        json.dump(dump_config, handle)
+                        json.dump(dict(dump_config, download_progress=True), handle)
                     code = yield from _stream_checked_script(python_exe, DUMP_SCRIPT, [dump_path])
                     if code:
                         raise RuntimeError("ENM dump failed. Notebook processing was not started.")

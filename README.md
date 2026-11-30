@@ -52,7 +52,7 @@ Claro Puerto Rico:
   relações e TermPoints). A pasta tem de ser diferente da dos TXT.
 - **Cellrefs** gera o cadastro LTE e NR a partir do MANDO. Na aba **Audits**,
   **Load Balancing LTE** e **Missing GUtranFreqRelation 4G → 5G** estão disponíveis
-  para Claro e Vivo.
+  para Claro e Vivo, assim como **Carrier Aggregation LTE**.
 - A Claro nunca usa as pastas da Vivo, e a Vivo nunca usa as da Claro
   (`operator_profiles.py`).
 
@@ -65,6 +65,11 @@ uma confirmação diz o que vai rodar; na aba ENM Dump ela avisa que tudo o que 
 na pasta de saída do dump é apagado antes do dump novo. Ele substituiu o antigo
 **Run All**, que aparecia em todas as abas mas sempre iniciava o dump (clicado na
 aba Cellrefs, apagava os dumps para recomeçar).
+
+Durante o **ENM Dump**, o cronômetro mostra o tempo decorrido desde o início.
+Cada ENM em transferência exibe o arquivo e os bytes recebidos. Quando o
+servidor informa o tamanho total, aparecem também o percentual, os bytes
+restantes e a estimativa de tempo restante.
 
 ## Rotina de segunda-feira
 
@@ -213,6 +218,16 @@ referências Vivo ou da pasta `MOs` da Claro. Quando disponível, usa o SSB
 de `NRCellDU.txt`, incluindo a frequência selecionada automaticamente.
 O Excel sai em `LTE/LTE Mobilidade` na pasta de relatórios da Vivo e em
 `5G/5G Mobilidade` na pasta de relatórios da Claro.
+
+**Carrier Aggregation LTE** gera a aba **Consistency MO CA** em
+`LTE/LTE Parametros/Consistency Carrier Aggregation.xlsx` para
+Vivo e Claro. Selecione `CarrierAggregationFunction` e `SectorCarrier` ao
+fazer o dump. Os 20 parâmetros seguem a consulta W27 da Vivo nas duas
+operadoras. A verificação é por eNB. `fourLayerMimoPreferred=false` gera
+desvio quando o maior `noOfTxAntennas` dos `SectorCarrier` do nó é exatamente
+4. Na Claro, a coluna `UF` contém o código do município.
+A aba histórica **CA Available but Deactivated** usa PM e regras de
+portadoras por site, com filtro de indisponibilidade por setor.
 
 **Sites Novos** compara os históricos existentes e atualiza também
 `C:/Vivo Reports/Historico Ativação/Historico_Ativação.xlsx`. O histórico é
