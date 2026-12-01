@@ -2526,7 +2526,7 @@ function enmTabSummary() {
     `EVERYTHING in ${outputDir} is DELETED before the dump starts.`];
   if (IS_CLARO) {
     const processMos = document.getElementById('chk-claro-process-mos').checked;
-    return [...newDump, 'Then: XML parser → TXT' + (processMos ? ' + Process MOs (Claro rules).' : '.')];
+    return [...newDump, 'Then: XML parser → TXT' + (processMos ? ' + Process MOs (Claro rules) + LTE MOs / 5G MOs reports.' : '.')];
   }
   if (!document.getElementById('chk-weekly-workflow').checked) {
     return [...newDump, 'Then: XML parser → TXT.'];

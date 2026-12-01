@@ -53,6 +53,7 @@ POST_PROCESS_5_SCRIPT = os.path.join(SCRIPT_DIR, "post_process_5_tdd.py")
 POST_PROCESS_6_SCRIPT = os.path.join(SCRIPT_DIR, "post_process_6_5g.py")
 CLARO_POST_PROCESS_SCRIPT = os.path.join(SCRIPT_DIR, "pos_processamento_claro.py")
 CLARO_CELLREF_SCRIPT = os.path.join(SCRIPT_DIR, "cadastro_claro.py")
+CLARO_MOS_REPORTS_SCRIPT = os.path.join(SCRIPT_DIR, "relatorios_mos_claro.py")
 WEEKLY_WORKFLOW_SCRIPT = os.path.join(SCRIPT_DIR, "weekly_workflow.py")
 AUDIT_WORKFLOW_SCRIPT = os.path.join(SCRIPT_DIR, "audit_workflow.py")
 _workflow_lock = threading.Lock()
@@ -726,7 +727,7 @@ def _stream_checked_script(python_exe, script_path, args):
         processing_error = False
         for line in proc.stdout:
             if script_path in (XML_TO_TXT_SCRIPT, POST_PROCESS_4_SCRIPT, POST_PROCESS_5_SCRIPT, POST_PROCESS_6_SCRIPT,
-                               CLARO_POST_PROCESS_SCRIPT, CLARO_CELLREF_SCRIPT):
+                               CLARO_POST_PROCESS_SCRIPT, CLARO_CELLREF_SCRIPT, CLARO_MOS_REPORTS_SCRIPT):
                 if re.search(r"(?:^\s*ERROR\b|:\s*(?:ERROR|FAILED)\b)", line, re.I):
                     processing_error = True
             yield line if line.endswith("\n") else line + "\n"
@@ -1106,18 +1107,19 @@ def _run_step(python_exe, script, args):
 
 
 def stream_parser_pipeline(input_dir, output_dir, customize_txts, cellref_dir, enriched_dir, input_files=None,
-                           include_nr_relations=False, operator=op_profiles.VIVO):
+                           include_nr_relations=False, operator=op_profiles.VIVO, reports_dir=None):
     """Pipeline: ZIP/XML -> one TXT per MO -> (optional) enrich 4/5/6.
 
     Input is either a list of files (.zip/.xml/.xml.gz) or a folder containing them.
     ZIPs are read in place by xml_to_txt.py — no extraction step.
-    Claro: the enrichment is one step, pos_processamento_claro.py (Claro network rules).
+    Claro: pos_processamento_claro.py (Claro network rules), then relatorios_mos_claro.py
+    writes <reports_dir>/LTE/LTE MOs and 5G/5G MOs (the files the Vivo notebooks write).
     """
     python_exe = get_python_for_dump()
     txt_dir = output_dir or input_dir
     enr_dir = enriched_dir or txt_dir
     claro = operator == op_profiles.CLARO
-    total_steps = (2 if claro else 4) if customize_txts else 1
+    total_steps = (3 if claro else 4) if customize_txts else 1
 
     if input_files:
         yield f"Input:    {len(input_files)} file(s)\n"
@@ -1160,8 +1162,16 @@ def stream_parser_pipeline(input_dir, output_dir, customize_txts, cellref_dir, e
         yield f"STEP 2/{total_steps}: Process MOs (Claro network rules)...\n"
         yield "=" * 50 + "\n"
         args = [CLARO_POST_PROCESS_SCRIPT, txt_dir, enr_dir] + ([cellref_dir] if cellref_dir else [])
-        for line in _stream_run_script(python_exe, CLARO_POST_PROCESS_SCRIPT, args):
-            yield line
+        # A failure raises (_stream_run_script): the reports never read half-processed MOs.
+        yield from _stream_run_script(python_exe, CLARO_POST_PROCESS_SCRIPT, args)
+        yield "\n" + "=" * 50 + "\n"
+        yield f"STEP 3/{total_steps}: LTE MOs / 5G MOs reports (same files as Vivo Reports)...\n"
+        yield "=" * 50 + "\n"
+        if not reports_dir:
+            yield "ERROR: no Claro reports folder.\n"
+        else:
+            args = [CLARO_MOS_REPORTS_SCRIPT, txt_dir, enr_dir, reports_dir] + ([cellref_dir] if cellref_dir else [])
+            yield from _stream_run_script(python_exe, CLARO_MOS_REPORTS_SCRIPT, args)
     elif customize_txts:
         cellref = cellref_dir or CELLREF_DEFAULT_PATH
 
@@ -1241,9 +1251,10 @@ def api_run_parser_pipeline():
         return Response("input_dir or input_files required\n", status=400, mimetype="text/plain")
     if not output_dir:
         return Response("output_dir required\n", status=400, mimetype="text/plain")
+    reports_dir = os.path.join(_request_claro_root(), "Relatorios").replace("/", os.sep) if claro else None
     return _workflow_response(
         stream_parser_pipeline(input_dir, output_dir, customize_txts, cellref_dir, enriched_dir, input_files,
-                               include_nr_relations=claro, operator=operator)
+                               include_nr_relations=claro, operator=operator, reports_dir=reports_dir)
     )
 
 

@@ -14,6 +14,7 @@ Downloader/
 ├── pos_processamento_claro.py # Script subprocess — "Process MOs" da Claro (cópia do MoB_Claro)
 ├── regras_claro.py           # Regras da rede Claro PR (cópia do MoB_Claro)
 ├── enm_dump_claro.py         # 7 funções do enm_dump.py do MoB_Claro (cópia sem alteração)
+├── relatorios_mos_claro.py   # Script subprocess — LTE MOs / 5G MOs da Claro (passo 3 do Process MOs)
 ├── requirements.txt          # Dependências de desenvolvimento (inclui lxml, etc.)
 ├── requirements_build.txt    # Dependências do BUILD Nuitka (servidor + libs dos scripts)
 ├── worker_mode.py            # exe roda os scripts com o Python embutido (sem Python na máquina)
@@ -69,9 +70,15 @@ Downloader/
   co-site/co-setor. Portadoras do mesmo setor (N261 _1.._4) usam o mesmo PCI: o NRPCI
   Planning trata o setor como unidade. As 7 planilhas de mobilidade 5G têm os cabeçalhos
   da Vivo (conferido contra `C:/Vivo Reports`).
-- Pendente: a Claro ainda não gera os relatórios de `Relatorios/LTE/LTE MOs` e
-  `Relatorios/5G/5G MOs` (na Vivo vêm dos notebooks 4/5/6: TermpointToMme, ENodeBFunction,
-  DT_Info_LTE, tilt_setor_LTE, 5G_RET_CommonBeamforming, MOs_5G_W<semana>.xlsx).
+- `Relatorios/LTE/LTE MOs` e `Relatorios/5G/5G MOs` da Claro (2026-12-01):
+  `relatorios_mos_claro.py`, passo 3 do "Process MOs" (depois do `pos_processamento_claro`).
+  Porta o trecho dos notebooks 3/4/5/6 que grava nessas pastas: mesmos 11 arquivos, abas e
+  colunas da Vivo (NbIotCell não: a Claro não tem NB-IoT). Regras da Claro: SectorCarrier →
+  célula pelo `sectorCarrierRef` da célula (o id é número), FREQ/tilt pelas células do
+  `userLabel` do RET (setor = letra; `Tilt_<portadora>` em vez de Tilt_700/1800...), físico
+  do cadastro da Claro (sem cadastro = branco), TermPoints do "Process MOs". O filtro do
+  notebook 4 no ENodeBFunction (só nó com `alignTtiBundWUlTrigSinr`) foi mantido: 58 de 2.202
+  nós na Claro, 37 de 9.146 na Vivo.
 - **Pastas da Vivo (2026-11-19):** "clássicas" (C:/Dumps/todos_enms, C:/Dumps/LTE_Total,
   C:/Camilo, C:/Vivo Reports, C:/Camilao, C:/Cellref/...) — a máquina original, onde os
   notebooks foram escritos — ou **uma raiz** para a equipe (padrão `C:/Vivo_Downloader`, com

@@ -50,6 +50,12 @@ Claro Puerto Rico:
   grava em `C:/Claro_Reports/MOs` os mesmos arquivos do "Process MOs" do
   MoB_Claro (município, região, site, setor por letra, PLMN 330/110, alvo das
   relações e TermPoints). A pasta tem de ser diferente da dos TXT.
+  Em seguida grava `Relatorios/LTE/LTE MOs` e `Relatorios/5G/5G MOs` com os mesmos
+  arquivos da Vivo (`relatorios_mos_claro.py`): RetSubUnit, TermPointToMme,
+  SectorCarrier, CellSleepFunction, ENodeBFunction_<sem>, DT_Info_LTE_<sem>,
+  tilt_setor_LTE, EUtranCell_TDD_FDD, AddressIPv4, 5G_RET_CommonBeamforming e
+  MOs_5G_W<sem>.xlsx. Os campos físicos vêm do cadastro da Claro (aba Cellrefs);
+  sem cadastro, ficam em branco. NbIotCell não existe: a Claro não tem NB-IoT.
 - **Cellrefs** gera o cadastro LTE e NR a partir do MANDO. Na aba **Audits**,
   **Load Balancing LTE** e **Missing GUtranFreqRelation 4G → 5G** estão disponíveis
   para Claro e Vivo, assim como **Carrier Aggregation LTE**.

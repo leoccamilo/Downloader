@@ -1,5 +1,48 @@
 ﻿# Alterações Realizadas
 
+## 2026-12-01 — Claro: pastas LTE MOs e 5G MOs (os mesmos arquivos da Vivo)
+
+Pedido do usuário: gravar em `Relatorios/LTE/LTE MOs` e `Relatorios/5G/5G MOs` da Claro os
+mesmos MOs que a Vivo grava em `C:/Vivo Reports`.
+
+- `relatorios_mos_claro.py` (novo) roda como **passo 3 do "Process MOs"** da Claro, depois do
+  `pos_processamento_claro.py`, e grava em `<raiz da Claro>/Relatorios`. É o trecho dos
+  notebooks 3/4/5/6 que escreve nessas pastas, com os mesmos arquivos, abas e colunas:
+  LTE MOs = RetSubUnit, TermPointToMme, SectorCarrier, CellSleepFunction,
+  ENodeBFunction_<sem>, DT_Info_LTE_<sem>, tilt_setor_LTE, EUtranCell_TDD_FDD;
+  5G MOs = AddressIPv4, 5G_RET_CommonBeamforming, MOs_5G_W<sem>.xlsx (10 abas).
+  Não há `NbIotCell.csv`: a Claro não tem NB-IoT. O `LTE_MOs.zip` da Vivo é feito à mão.
+- Regra da Claro onde a da Vivo não serve (medido na rede inteira):
+  - UF = município, Regional = região operacional, MUNICIPIO pelo cadastro de municípios
+    (BAIRRO vazio: o SCIENCE é da Vivo).
+  - **SectorCarrier:** o id é um número (`12`), não o nome da célula, e o `reservedBy` nem
+    sempre aponta a célula (4.600 apontam UlCompGroup). A célula vem do
+    `EUtranCellFDD/TDD.sectorCarrierRef` (uma por célula, nunca vazio): 14.921 de 15.807
+    SectorCarriers com célula; os 886 restantes não servem célula nenhuma e ficam em branco.
+  - **RetSubUnit FREQ:** o `userLabel` é o nome da(s) célula(s) atendida(s), às vezes várias
+    juntas por `-`. FREQ = portadoras dessas células (`B04-B66`); sem célula no rótulo
+    (`FREE`, `AWS_B66`), o fim do rótulo como na Vivo.
+  - **tilt_setor_LTE:** setor = letra da célula do rótulo; uma coluna `Tilt_<portadora>` por
+    portadora LTE da Claro (B04, B05, B12, B41, B46, B48, B66) no lugar de
+    Tilt_700/1800/2600/2100/2300, que são as bandas da Vivo.
+  - Físico (Site_Name, coordenadas, azimute, altura, SiteType) do cadastro da Claro
+    (`Cellref/EUtranCell_TDD_FDD.csv`); rede do dump atual pelo mesmo código do cadastro.
+    Célula sem cadastro fica em branco.
+  - Abas TermPointToENodeB/TermPointToGNB do `MOs_5G`: alvo do "Process MOs" (regra da Claro).
+    TermPointToAmf vazia com o cabeçalho da Vivo (rede NSA, sem o MO).
+- Mantido como na Vivo: o filtro do notebook 4 no ENodeBFunction (só nó com
+  `alignTtiBundWUlTrigSinr` e `allowMocnCellLevelCommonTac`) deixa 58 de 2.202 nós na Claro
+  (na Vivo, 37 de 9.146). Os "Unnamed: 0", `caVlanPortRef.1` e `nRSectorCarrierId.1` das abas
+  também são os da Vivo. O mínimo de preenchimento das colunas (thresh=100) fica limitado ao
+  número de linhas, para um dump de cluster não perder o eNB.
+- Validação na rede inteira de PR (dump de 30/11): cabeçalhos iguais aos de
+  `C:/Vivo Reports` em todos os arquivos e abas (fora o tilt e as colunas que o próprio dump
+  não traz, como na Vivo); `EUtranCell_TDD_FDD.csv` idêntico ao cadastro da Claro nas 32
+  colunas da Vivo (14.921 células); ~35 s.
+- Aba Cellrefs: o texto ainda citava o `cadastro_alertas.xlsx`, removido em 30/11.
+- Testes: `tests/test_relatorios_mos_claro.py` (11) e `test_operator_profiles.py` (passo 3);
+  154 testes OK.
+
 ## 2026-11-30 — Mobilidade 5G da Claro: LAA fora do PSCell, layout da Vivo e PCI por setor
 
 Decisões do usuário: os audits `_PSCell` continuam baseados nas NRCellRelation

@@ -210,11 +210,33 @@ class ServerGuardTests(unittest.TestCase):
         finally:
             self.server._stream_run_script = original_run
         names = [name for name, _ in scripts]
-        self.assertEqual(names, ["xml_to_txt.py", "pos_processamento_claro.py"])
+        self.assertEqual(names, ["xml_to_txt.py", "pos_processamento_claro.py", "relatorios_mos_claro.py"])
         # No cellref folder sent: the Vivo default (C:/Downloader/cellref) must not be used.
         self.assertEqual(len(scripts[1][1]), 2)
         self.assertTrue(scripts[1][1][1].endswith("MOs"))
-        self.assertIn("STEP 2/2: Process MOs (Claro network rules)", log)
+        self.assertIn("STEP 2/3: Process MOs (Claro network rules)", log)
+        # LTE MOs / 5G MOs: TXT, processed MOs and <Claro root>/Relatorios (never Vivo Reports).
+        reports = scripts[2][1]
+        self.assertEqual(len(reports), 3)
+        self.assertEqual(os.path.normpath(reports[2]), os.path.normpath("C:/Claro_Reports/Relatorios"))
+        self.assertIn("STEP 3/3: LTE MOs / 5G MOs reports", log)
+
+        # Process MOs failed (the real helper raises): no report from half-processed MOs.
+        def failing_run(python, script, args):
+            scripts.append((os.path.basename(script), args[1:]))
+            if script.endswith("pos_processamento_claro.py"):
+                yield "ERROR: boom\n"
+                raise RuntimeError("pos_processamento_claro.py exited with code 1")
+
+        scripts.clear()
+        self.server._stream_run_script = failing_run
+        try:
+            log = self.post("/api/run-parser-pipeline", body, "claro").get_data(as_text=True)
+        finally:
+            self.server._stream_run_script = original_run
+        self.assertEqual([name for name, _ in scripts], ["xml_to_txt.py", "pos_processamento_claro.py"])
+        self.assertIn("PIPELINE FAILED", log)
+        self.assertNotIn("STEP 3/3", log)
 
         scripts.clear()
         self.server._stream_run_script = fake_run

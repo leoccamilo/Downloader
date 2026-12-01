@@ -468,7 +468,7 @@
                       <input class="form-check-input" type="checkbox" id="chk-claro-process-mos" checked>
                       <label class="form-check-label fw-bold small" for="chk-claro-process-mos">Process MOs (Claro network rules)</label>
                     </div>
-                    <p class="text-muted small ms-4 mb-2">Executar: ENM Dump = ENM dump → TXT per MO → processed MOs (municipality, region, site, sector letter, PLMN 330/110, relation and TermPoint targets). Same files as the MoB Claro "Process MOs".</p>
+                    <p class="text-muted small ms-4 mb-2">Executar: ENM Dump = ENM dump → TXT per MO → processed MOs (municipality, region, site, sector letter, PLMN 330/110, relation and TermPoint targets). Same files as the MoB Claro "Process MOs". Then writes <code>Relatorios/LTE/LTE MOs</code> and <code>Relatorios/5G/5G MOs</code> in the Claro root: the same files as the Vivo Reports folders (physical fields from the Claro cellref).</p>
                     <label class="form-label fw-bold small" for="claro-processed-dir">Processed MOs folder</label>
                     <div class="input-group input-group-sm mb-1">
                       <input type="text" class="form-control" id="claro-processed-dir" value="C:/Claro_Reports/MOs">
@@ -558,7 +558,7 @@
           <div class="card card-compact mb-3" data-only="claro">
             <div class="card-header bg-primary text-white"><i class="bi bi-geo-alt"></i> Claro cellref (MANDO)</div>
             <div class="card-body">
-              <p class="small mb-2">Joins the <strong>whole-network</strong> TXT (parser output) with the physical parameters of <code>mando_cells_&lt;date&gt;.csv</code> (site coordinates, azimuth, tilt, height, MIMO). Writes <code>EUtranCell_TDD_FDD.csv</code>, <code>cellref_5g.xlsx</code>, the whole-network relations, <code>cadastro_alertas.xlsx</code> (cells not in MANDO, azimuth not from MANDO, positions that disagree) and <code>cadastro_resumo.json</code>. The Claro "Process MOs" reads this folder as cellref. Same output as the MoB Claro cellref.</p>
+              <p class="small mb-2">Joins the <strong>whole-network</strong> TXT (parser output) with the physical parameters of <code>mando_cells_&lt;date&gt;.csv</code> (site coordinates, azimuth, tilt, height, MIMO). Writes <code>EUtranCell_TDD_FDD.csv</code>, <code>cellref_5g.xlsx</code>, the whole-network relations and <code>cadastro_resumo.json</code>. A cell that MANDO does not have keeps its physical fields blank (nothing is estimated). The Claro "Process MOs" reads this folder as cellref. Same output as the MoB Claro cellref.</p>
               <div class="row g-3">
                 <div class="col-lg-6">
                   <label class="form-label small fw-bold" for="claro-cellref-txt-dir">Network TXT folder (parser output, whole network)</label>
